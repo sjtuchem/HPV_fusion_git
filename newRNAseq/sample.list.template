@@ -1,0 +1,4 @@
+# 必须使用Tab分隔；每个样本只提供已merge的FASTQ。
+sample	merged_fastq
+sample1	/absolute/path/sample1_merged.fastq.gz
+sample2	/absolute/path/sample2_merged.fastq.gz
