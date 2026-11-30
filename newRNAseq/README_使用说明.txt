@@ -111,3 +111,45 @@ ENABLE_JUNCTION_ANCHOR_FILTER 和 ENABLE_FULL_HUMAN_UNION_FILTER 默认关闭，
 方向性 main 表按原查询方向显示。合并断点表统一显示为 HPV → HUMAN；
 junction_display_reverse_complemented 表示是否为展示转换了序列方向。
 只有低于主长度档的证据时，合并表不选代表序列，状态为 NO_PRIMARY_EVIDENCE。
+
+## 补回未拼接 R2
+
+旧 `lib*_merged.fastq.gz` 是 PEAR 拼接成功的序列加未拼接 R1。
+在本包目录，用 `prepare_r2_fastq.py` 生成新输入。只需要准备一次，
+两种分析都可以读取输出的 `<样本>.r1_r2.fastq.gz`。
+
+有同一次 PEAR 的 forward 和 reverse 文件时：
+
+```bash
+python3 prepare_r2_fastq.py --sample 2 --out-dir /path/to/rna-r2/2 reuse \
+  --legacy-merged /path/to/lib2_merged.fastq.gz \
+  --unassembled-forward /path/to/lib2.unassembled.forward.fastq.gz \
+  --unassembled-reverse /path/to/lib2.unassembled.reverse.fastq.gz
+```
+
+程序核对旧 FASTQ 尾部和 forward 文件的 ID、序列及质量，再逐条核对两端 ID。
+默认 reverse 文件为 PEAR 默认转向后的 R2。若生成它时用了 PEAR `-k`，
+或该文件保存的是原始 R2 方向，补充 `--r2-orientation raw`。
+
+未拼接文件已删除时，用原始 R1/R2 重跑 PEAR：
+
+```bash
+python3 prepare_r2_fastq.py --sample 2 --out-dir /path/to/rna-r2/2 rebuild \
+  --raw-r1 /path/to/sample2_R1.fastq.gz --raw-r2 /path/to/sample2_R2.fastq.gz \
+  --threads 4
+```
+
+`rebuild` 默认使用已安装 PEAR 的参数。若需与旧流程尽可能保持一致，
+先核实上游命令，再用 `rebuild --help` 中的参数覆盖。两种模式都只补入未拼接的
+R2，已拼接片段只保留一条 assembled 记录。原始 R2 不能直接整份追加到旧输入。
+输出附带 `input_summary.json`，记录分来源计数；补回的 R2 带
+`|RNA_UNASSEMBLED_R2` 标记。若要独立比对仅补回的 R2，在模式名前加入
+`--write-r2-only`，另外生成 `<样本>.recovered_r2.fastq.gz`。
+
+使用新的结果目录分析：
+
+```bash
+RESULT_DIR=/path/to/RNAseq_R2_results bash 00_run_one_logged.sh 2 /path/to/rna-r2/2/2.r1_r2.fastq.gz
+```
+
+批跑时复制样本清单，把第二列换成已准备好的新 FASTQ，再传给批量入口。
