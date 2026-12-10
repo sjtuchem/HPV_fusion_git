@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>靶向建库 HPV 融合断点汇总</title><link rel="stylesheet" href="style.css"><style>
+.switch,.table-tools{flex-wrap:wrap}.cards{margin-top:20px}.table-tools label{display:grid;gap:4px;font-size:.875rem;color:var(--muted)}.status{margin:12px 0;color:var(--muted)}.record-heading{align-items:center}.detail-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.detail-grid section{overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums}.records{scroll-margin-top:12px}
+</style></head><body>
+<header class="hero"><div class="wrap"><div class="mast">HPV–人融合 · 靶向建库独立报告 <a href="#records">断点明细</a></div><h1>靶向建库 HPV 融合断点汇总</h1><p>常规 v5 环状参考 + HPV16:226 引物锚定专项（统一质量感知 UMI 与独立片段口径）</p><div class="switch" id="tabs" role="group" aria-label="靶向证据来源"></div></div></header>
+<main class="wrap">
+<p style="margin-top:20px"><button type="button" class="plain" id="main-switch" aria-pressed="true">MAIN 筛选：开启</button></p><section class="cards" id="cards" aria-label="检出概况"></section>
+<p class="notice" id="main-note"></p><p class="notice">靶向数据覆盖：<!-- TARGET_SCOPE -->。</p>
+<section class="panel records" id="records">
+<div class="record-heading"><div><h2>断点明细</h2><p>点击样本名查看 v5 常规与 HPV16:226 专项的跨断点序列和证据明细。</p></div><button class="plain" id="download">导出当前明细 TSV</button></div>
+<div class="table-tools">
+<label>证据来源<select id="view"></select></label>
+<label>搜索<input id="query" type="search" placeholder="样本、基因或断点"></label>
+<label>样本<select id="sample"></select></label>
+<label>排序<select id="sort"><option value="v5_frag">v5 独立片段</option><option value="v5_umi">v5 校正 UMI</option><option value="primer_frag">226 专项片段</option><option value="primer_umi">226 专项校正 UMI</option><option value="sample">样本</option></select></label>
+<button class="plain" id="clear">清除筛选</button>
+</div>
+<div class="status" id="status" role="status"></div>
+<div class="table-wrap"><table><thead><tr><th>样本</th><th>HPV 断点</th><th>人端坐标</th><th>基因</th><th>v5 50 bp reads</th><th>v5 独立片段</th><th>v5 校正 UMI</th><th>226 专项片段</th><th>226 专项校正 UMI</th><th>来源分类</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pagination"><span id="page"></span><div><button class="plain" id="prev">上一页</button><button class="plain" id="next">下一页</button></div></div>
+</section>
+<details class="method"><summary>筛选与合并说明</summary>
+<p>常规 v5 MAIN 门槛：50 bp 独立片段 ≥ 3 且质量感知校正 UMI ≥ 2。HPV16:226 专项 MAIN 门槛：人端有效精确匹配 ≥ 50 bp、独立片段 ≥ 3 且质量感知校正 UMI ≥ 2。同一样本、HPV 参考、染色体、两端坐标与 breakend side 一致时合并展示。</p>
+<p><a href="Target.MAIN.tsv" download>下载 Target.MAIN.tsv</a> · <a href="Target.merged.breakpoints.tsv" download>下载 Target.merged.breakpoints.tsv</a></p></details>
+</main>
+<script id="data" type="application/json"><!-- ALL_DATA --></script>
+<script id="main-data" type="application/json"><!-- MAIN_DATA --></script><script src="app.js"></script></body></html>

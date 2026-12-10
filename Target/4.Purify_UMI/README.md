@@ -1,0 +1,34 @@
+# Target/4.Purify_UMI — MAIN 事件跨样本 UMI 污染核查与再筛选
+
+在 `Target/3.Analysis` 生成 `Target.MAIN.tsv` 之后运行本模块，逐一核查同一融合断点在多个样本间是否存在 UMI 共享/交叉污染（同时覆盖常规 v5 和 HPV16:226 引物专项的质量感知校正 UMI），并生成交互式离线网页报告供动态调节共享比例阈值进行再筛选。
+
+## 快速运行
+
+在仓库根目录或本目录下直接运行（默认读取 `Target/result/3.Analysis/Target.MAIN.tsv` 与 `Target/result/2.HPV-target/fusion/`，结果输出到 `Target/result/4.Purify_UMI/`）：
+
+```bash
+cd Target/4.Purify_UMI
+bash 00_run_purify_umi.sh
+```
+
+常用环境变量覆盖示例（如临时换门槛或指定其他结果目录）：
+
+```bash
+DEFAULT_MAX_SHARED_PCT=10 \
+DEFAULT_MATCH_MODE=umi_only \
+bash Target/4.Purify_UMI/00_run_purify_umi.sh
+```
+
+## 输出文件说明
+
+- `index.html`（配套 `app.js`、`style.css`）：交互式离线网页。支持滑块/输入框实时调节 **最大允许共享 UMI 比例 (%)**（默认 `≤ 20%` 保留，`> 阈值` 剔除）、切换 UMI 匹配口径（`umi_only` 跨 A/B 管 vs `tube_umi` 严格同管）、按共享比例/角色筛选排序，点击样本名展开同断点全部样本横向对比，并支持**一键按当前网页阈值导出新的 `Target.MAIN.purified_le<pct>pct.tsv`**。
+- `Target.MAIN.umi_contamination.tsv`：全量 MAIN 事件的 UMI 共享审计表（原 `Target.MAIN.tsv` 全部列 + 共享 UMI 数、独有 UMI 数、共享比例、主供体/污染受体角色、最强共享对端、`purify_status` 等）。
+- `Target.MAIN.purified.tsv`：按 `config.sh` 默认阈值筛选保留的 `PASS` 子集。
+- `Target.MAIN.umi_shared_pairs.tsv`：发生 UMI 共享的 `(断点, 样本A, 样本B)` 配对明细表。
+- `umi_purify_summary.json`：各默认门槛下的统计汇总 JSON。
+
+## 自测
+
+```bash
+python3 Target/4.Purify_UMI/99_self_test.py
+```

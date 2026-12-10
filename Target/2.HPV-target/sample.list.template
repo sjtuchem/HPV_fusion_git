@@ -1,0 +1,6 @@
+# 必须使用Tab分隔；不要用空格代替Tab。
+sample	merged_fastq	raw_r1_a	raw_r2_a	raw_r1_b	raw_r2_b
+# 本靶向UMI版本默认 REQUIRE_PAIRED_INPUT=1：要求A、B两管全部填写，且 merged_fastq 必须为 08_prepare_paired_input.py 生成的
+# <sample>.paired.fastq.gz（包含 assembled + 未拼接 R1 + 未拼接 R2，且同目录存在 <sample>.paired_provenance.tsv.gz），
+# 或启动时通过 PAIRED_INPUT_ROOT 指定各样本的 <sample>.paired_input 目录。如确需兼容旧版 *_qc1.fastq.gz，显式传 REQUIRE_PAIRED_INPUT=0。
+sample1	/absolute/path/sample1.paired_input/sample1.paired.fastq.gz	/absolute/path/sample1A_R1.fastq.gz	/absolute/path/sample1A_R2.fastq.gz	/absolute/path/sample1B_R1.fastq.gz	/absolute/path/sample1B_R2.fastq.gz

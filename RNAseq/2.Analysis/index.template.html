@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>RNA-seq HPV 融合断点汇总</title><link rel="stylesheet" href="style.css"><style>
+.switch,.table-tools{flex-wrap:wrap}.cards{margin-top:20px}.table-tools label{display:grid;gap:4px;font-size:.875rem;color:var(--muted)}.status{margin:12px 0;color:var(--muted)}.record-heading{align-items:center}.detail-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.detail-grid section{overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums}.records{scroll-margin-top:12px}
+</style></head><body>
+<header class="hero"><div class="wrap"><div class="mast">HPV–人融合 · RNA-seq 独立报告 <a href="#records">断点明细</a></div><h1>RNA-seq HPV 融合断点汇总</h1><p>环状 HPV 参考 + 原始片段去重 + 50 bp 跨断点序列实测验证</p></div></header>
+<main class="wrap">
+<p style="margin-top:20px"><button type="button" class="plain" id="main-switch" aria-pressed="true">MAIN 筛选：开启</button></p><section class="cards" id="cards" aria-label="检出概况"></section>
+<p class="notice" id="main-note"></p><p class="notice">RNA-seq 数据范围：<!-- RNA_SCOPE -->。</p>
+<section class="panel records" id="records">
+<div class="record-heading"><div><h2>断点明细</h2><p>点击样本名展开查看 30/40/50 bp 支持量与跨断点 20+gap+20 nt 序列。</p></div><button class="plain" id="download">导出当前明细 TSV</button></div>
+<div class="table-tools">
+<label>搜索<input id="query" type="search" placeholder="样本、HPV 分型、基因或断点"></label>
+<label>样本<select id="sample"></select></label>
+<label>排序<select id="sort"><option value="frag">独立片段数</option><option value="seq">不同序列数</option><option value="sample">样本</option></select></label>
+<button class="plain" id="clear">清除筛选</button>
+</div>
+<div class="status" id="status" role="status"></div>
+<div class="table-wrap"><table><thead><tr><th>样本</th><th>HPV 断点</th><th>人端坐标</th><th>基因</th><th>RNA-seq 独立片段</th><th>50 bp reads</th><th>50 bp 不同序列</th><th>序列验证</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pagination"><span id="page"></span><div><button class="plain" id="prev">上一页</button><button class="plain" id="next">下一页</button></div></div>
+</section>
+<details class="method"><summary>筛选说明</summary>
+<p>RNA-seq MAIN 门槛：双端有效精确匹配 ≥ 50 bp、按原始片段去重后的独立片段数 ≥ 3 且不同序列数 ≥ 2。</p>
+<p><a href="RNAseq.MAIN.tsv" download>下载 RNAseq.MAIN.tsv</a> · <a href="RNAseq.breakpoints_50bp.tsv" download>下载 RNAseq.breakpoints_50bp.tsv</a></p></details>
+</main>
+<script id="data" type="application/json"><!-- ALL_DATA --></script>
+<script id="main-data" type="application/json"><!-- MAIN_DATA --></script><script src="app.js"></script></body></html>

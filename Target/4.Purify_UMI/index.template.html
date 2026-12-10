@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>靶向 MAIN 事件 UMI 污染核查与再筛选</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="mast">
+      <span class="logo"><i></i><i></i></span>
+      HPV–人融合 · Target / 4.Purify_UMI
+      <a href="#records">明细列表</a>
+    </div>
+    <h1>MAIN 融合事件 UMI 污染核查与再筛选</h1>
+    <p>检测多样本共享同一融合断点时的跨样本 UMI 共享/交叉污染情况，按共享 UMI 比例阈值动态再筛选高可信 MAIN 候选。</p>
+    <div class="switch" id="tabs" role="group" aria-label="筛选视图"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="panel purify-panel" aria-label="UMI 共享阈值再筛选控制">
+    <div class="purify-head">
+      <div>
+        <h2>共享 UMI 比例阈值调节</h2>
+        <p id="rule-text">保留条件：共享 UMI 比例 ≤ 20%（超过阈值判定为疑似污染并剔除）</p>
+      </div>
+      <button type="button" class="primary-btn" id="download-purified">导出再筛选保留的 MAIN TSV</button>
+    </div>
+
+    <div class="threshold-row">
+      <label class="slider-wrap" for="pct-slider">
+        <span>最大允许共享 UMI 比例 (%)</span>
+        <input id="pct-slider" type="range" min="0" max="100" step="1" value="20">
+      </label>
+      <label class="pct-box" for="pct-input">
+        <span>精确阈值 (%)</span>
+        <input id="pct-input" type="number" min="0" max="100" step="0.5" value="20">
+      </label>
+      <div class="presets" id="presets" role="group" aria-label="快捷阈值"></div>
+    </div>
+
+    <div class="control-row">
+      <label>
+        <span>UMI 跨样本匹配口径</span>
+        <select id="match-mode">
+          <option value="umi_only">按 UMI 序列匹配（跨 A/B 管，推荐）</option>
+          <option value="tube_umi">严格同管匹配（Tube|UMI）</option>
+        </select>
+      </label>
+      <label class="check">
+        <input id="min-excl-check" type="checkbox">
+        <span>存在 UMI 共享时同时要求独有 UMI ≥ 2</span>
+      </label>
+    </div>
+  </section>
+
+  <section class="cards" id="cards" aria-label="核查概况"></section>
+  <p class="notice" id="mode-note"></p>
+  <p class="notice">核查范围：<!-- PURIFY_SCOPE --> · <a href="Target.MAIN.umi_contamination.tsv" download>下载全量审计表</a> · <a href="Target.MAIN.umi_shared_pairs.tsv" download>下载共享样本对表</a></p>
+
+  <section class="panel records" id="records">
+    <div class="record-heading">
+      <div>
+        <h2>MAIN 事件 UMI 共享明细</h2>
+        <p>点击样本名展开：查看共享该断点的全部样本横向对比、共享 UMI 序列及原始证据信息。</p>
+      </div>
+      <button type="button" class="plain" id="download-view">导出当前视图 TSV</button>
+    </div>
+
+    <div class="table-tools">
+      <label>视图<select id="view"></select></label>
+      <label>搜索<input id="query" type="search" placeholder="样本、基因、断点或共享对端"></label>
+      <label>样本<select id="sample"></select></label>
+      <label>角色
+        <select id="role">
+          <option value="">全部角色</option>
+          <option value="shared_recipient">疑似污染受体 (shared_recipient)</option>
+          <option value="dominant_donor">疑似主供体 (dominant_donor)</option>
+          <option value="shared_tied">主次并列 (shared_tied)</option>
+          <option value="multi_no_share">多样本无共享 (multi_no_share)</option>
+          <option value="unique_event">单样本独有 (unique_event)</option>
+        </select>
+      </label>
+      <label>排序
+        <select id="sort">
+          <option value="shared_pct">共享比例降序</option>
+          <option value="shared_umi">共享 UMI 数降序</option>
+          <option value="cohort_size">同断点样本数降序</option>
+          <option value="total_umi">总校正 UMI 降序</option>
+          <option value="sample">样本名</option>
+        </select>
+      </label>
+      <button type="button" class="plain" id="clear">重置筛选</button>
+    </div>
+
+    <div class="status" id="status" role="status"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>样本</th>
+            <th>HPV 断点</th>
+            <th>人端坐标</th>
+            <th>基因</th>
+            <th>同断点样本数</th>
+            <th>总校正 UMI</th>
+            <th>共享 UMI</th>
+            <th>独有 UMI</th>
+            <th>共享比例 (%)</th>
+            <th>最强共享对端 / 角色</th>
+            <th>再筛选状态</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pagination">
+      <span id="page"></span>
+      <div>
+        <button type="button" class="plain" id="prev">上一页</button>
+        <button type="button" class="plain" id="next">下一页</button>
+      </div>
+    </div>
+  </section>
+
+  <details class="method">
+    <summary>判定口径与导出说明</summary>
+    <p>完全相同的融合事件定义：同一 <code>hpv_ref</code>、<code>hpv_breakend_side</code>、<code>hpv_breakpoint_1based</code>、<code>human_chr</code>、<code>human_breakend_side</code>、<code>human_breakpoint_1based</code>。每个样本取其质量感知校正后 UMI 集合（常规 v5 取 <code>quality_aware_families</code> 合格家族，226 专项取 <code>umi_quality_status=PASS</code> 家族并做并集去重）。</p>
+    <p>共享比例 = 该样本该融合事件与其他至少 1 个同断点样本共享的 UMI 数 ÷ 该样本该事件总校正 UMI 数 × 100%。共享比例高于设定阈值（&gt; X%）即标记为 <code>FILTERED_UMI_CONTAM</code>；若开启“存在 UMI 共享时同时要求独有 UMI ≥ 2”，则共享数 &gt; 0 且独有 UMI &lt; 2 也会被剔除。</p>
+  </details>
+</main>
+
+<script id="purify-data" type="application/json"><!-- PURIFY_DATA --></script>
+<script id="purify-config" type="application/json"><!-- PURIFY_CONFIG --></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+sample_id	raw_r1	raw_r2	enabled
+# 用法说明（制表符分隔 4 列）：
+# - raw_r1 / raw_r2 填 "." 时，自动在 config.sh 的 ${DATA_LOC}/${sample_id}/ 下查找唯一匹配的双端 FASTQ（如 *_1.fq.gz + *_2.fq.gz 或 *_R1.fastq.gz + *_R2.fastq.gz）
+# - 也可直接填写 raw_r1 和 raw_r2 的完整路径；enabled=1 表示启用，0 表示跳过
+# C2@2	.	.	1
+# SampleA	/data2/path/to/SampleA_1.fq.gz	/data2/path/to/SampleA_2.fq.gz	1

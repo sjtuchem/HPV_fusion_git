@@ -1,0 +1,2 @@
+primer_id	primer_sequence	primer_role	target_type	target_accession	target_start	target_end	primer_strand	expected_library_position	reference_version
+HPV16_226	CAAGCAACAGTTACTGCGACGTG	iFP	HPV16	K02718.1	202	224	+	oriented_start_or_adjacent_cassette	K02718.1

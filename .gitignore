@@ -1,0 +1,10 @@
+Target/result/
+RNAseq/result/
+Compare/result/
+result/
+*.nohup.log
+*.audit.tsv
+*.bak.*
+__pycache__/
+*.py[cod]
+.DS_Store
