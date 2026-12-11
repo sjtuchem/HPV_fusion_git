@@ -167,11 +167,23 @@ def main() -> None:
             encoding="utf-8",
         )
 
+        empty_sample = "CellPatient7"
+        write_tsv(target_root / empty_sample / "final" / f"{empty_sample}.fusion_events.final.tsv", ev_fields, [])
+
         out = root / "out"
         env = os.environ.copy()
-        env.update(TARGET_RESULT_DIR=str(target_root), OUT_DIR=str(out))
+        env.update(TARGET_RESULT_DIR=str(target_root), OUT_DIR=str(out), TARGET_ANALYSIS_WORKERS="4")
         proc = subprocess.run(["bash", str(HERE / "00_run_analysis.sh")], env=env, text=True, capture_output=True)
         assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+        assert "[ANALYSIS WORKERS] 2 for 2 samples" in proc.stdout, proc.stdout
+        assert f"{empty_sample} 0" in proc.stdout, proc.stdout
+
+        serial = root / "serial"
+        env.update(OUT_DIR=str(serial), TARGET_ANALYSIS_WORKERS="1")
+        proc = subprocess.run(["bash", str(HERE / "00_run_analysis.sh")], env=env, text=True, capture_output=True)
+        assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+        for name in ("Target.v5.breakpoints_50bp.tsv", "Target.MAIN.tsv", "target_summary.json"):
+            assert (out / name).read_bytes() == (serial / name).read_bytes(), name
 
         summary = json.loads((out / "target_summary.json").read_text(encoding="utf-8"))
         assert summary["all_50bp_total"] == 3, summary

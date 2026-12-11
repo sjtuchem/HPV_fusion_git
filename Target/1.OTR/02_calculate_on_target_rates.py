@@ -27,7 +27,10 @@ import json
 import os
 import sys
 from collections import deque
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
@@ -61,7 +64,14 @@ def parse_args() -> argparse.Namespace:
         help="Include unassembled R2 records from paired FASTQ (default: assembled + R1 only, matching legacy qc1 OTR)",
     )
     p.add_argument("--force", action="store_true", help="Force recalculation even when manifest matches")
-    return p.parse_args()
+    p.add_argument(
+        "--workers", type=int, default=os.environ.get("OTR_COUNT_WORKERS", "4"),
+        help="Maximum concurrent samples (default: OTR_COUNT_WORKERS or 4)",
+    )
+    args = p.parse_args()
+    if args.workers < 1:
+        p.error("--workers must be a positive integer")
+    return args
 
 
 def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
@@ -316,6 +326,11 @@ def read_cached_result(
     return detail.to_dict("records"), overall.iloc[0].to_dict()
 
 
+def count_log(message: str) -> None:
+    sys.stdout.write(message + "\n")
+    sys.stdout.flush()
+
+
 def analyze_sample(
     sample_id: str,
     fastq: Path,
@@ -349,15 +364,13 @@ def analyze_sample(
     ):
         cached_result = read_cached_result(detail_file, overall_file, sample_id, patterns)
         if cached_result is not None:
-            print(f"[SKIP] {sample_id}: existing count results match current input/primer signature")
+            count_log(f"[SKIP] {sample_id}: existing count results match current input/primer signature")
             return cached_result
     if not force and detail_file.exists():
-        print(f"[RERUN] {sample_id}: saved results are incomplete or do not match current inputs")
+        count_log(f"[RERUN] {sample_id}: saved results are incomplete or do not match current inputs")
 
-    print("=" * 70)
-    print(f"[COUNT] Sample: {sample_id}")
-    print(f"[COUNT] FASTQ : {fastq}")
-    print("=" * 70)
+    divider = "=" * 70
+    count_log(f"{divider}\n[COUNT] Sample: {sample_id}\n[COUNT] FASTQ : {fastq}\n{divider}")
 
     n_patterns = len(patterns)
     counts = [0] * n_patterns
@@ -380,7 +393,7 @@ def analyze_sample(
         matched = automaton.find_pattern_ids(seq)
         if not matched:
             if total_reads % 1_000_000 == 0:
-                print(f"[COUNT] {sample_id}: processed {total_reads:,} reads")
+                count_log(f"[COUNT] {sample_id}: processed {total_reads:,} reads")
             continue
 
         has_anchor = anchor in seq
@@ -401,7 +414,7 @@ def analyze_sample(
                 any_spacer_anchor += 1
 
         if total_reads % 1_000_000 == 0:
-            print(f"[COUNT] {sample_id}: processed {total_reads:,} reads")
+            count_log(f"[COUNT] {sample_id}: processed {total_reads:,} reads")
 
     if total_reads == 0:
         raise ValueError(f"No reads found in FASTQ: {fastq}")
@@ -453,8 +466,7 @@ def analyze_sample(
     pd.DataFrame([overall]).to_csv(overall_file, index=False)
     manifest_file.write_text(json.dumps(signature, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    print(f"[DONE] {sample_id}: total_reads={total_reads:,} (skipped_r2={skipped_r2_reads:,})")
-    print(f"[DONE] {detail_file}")
+    count_log(f"[DONE] {sample_id}: total_reads={total_reads:,} (skipped_r2={skipped_r2_reads:,})\n[DONE] {detail_file}")
     return rows, overall
 
 
@@ -499,9 +511,7 @@ def main() -> int:
     print(f"Input mode        : {'paired (assembled+R1)' if paired_dir and not args.include_r2 else ('paired (all)' if paired_dir else 'legacy_fastp')}")
     print("=" * 70)
 
-    all_rows: List[Dict[str, object]] = []
-    all_overall: List[Dict[str, object]] = []
-
+    fastqs = []
     for sample_id in sample_ids:
         if paired_dir is not None:
             fastq = paired_dir / f"{sample_id}.paired_input" / f"{sample_id}.paired.fastq.gz"
@@ -510,20 +520,31 @@ def main() -> int:
             fastq = fastp_dir / f"{sample_id}_qc1.fastq.gz"
         if not fastq.exists() or fastq.stat().st_size == 0:
             raise FileNotFoundError(f"Expected input FASTQ not found/empty: {fastq}")
-        rows, overall = analyze_sample(
-            sample_id=sample_id,
-            fastq=fastq,
-            patterns=patterns,
-            automaton=automaton,
-            anchor=anchor,
-            sample_out_root=sample_out_root,
-            primer_sha256=primer_sha256,
-            primer_sheet=args.primer_sheet,
-            include_r2=args.include_r2,
-            force=args.force,
+        fastqs.append(fastq)
+
+    count_sample = partial(
+        analyze_sample,
+        patterns=patterns,
+        automaton=automaton,
+        anchor=anchor,
+        sample_out_root=sample_out_root,
+        primer_sha256=primer_sha256,
+        primer_sheet=args.primer_sheet,
+        include_r2=args.include_r2,
+        force=args.force,
+    )
+    workers = min(args.workers, len(sample_ids))
+    count_log(f"[OTR COUNT WORKERS] {workers} for {len(sample_ids)} samples")
+    pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else nullcontext()
+    all_rows: List[Dict[str, object]] = []
+    all_overall: List[Dict[str, object]] = []
+    with pool as executor:
+        results = executor.map(count_sample, sample_ids, fastqs) if executor is not None else map(
+            count_sample, sample_ids, fastqs
         )
-        all_rows.extend(rows)
-        all_overall.append(overall)
+        for rows, overall in results:
+            all_rows.extend(rows)
+            all_overall.append(overall)
 
     long_file = out_dir / "sum_onTargetRate_ALL_samples_long.csv"
     pd.DataFrame(all_rows).to_csv(long_file, index=False)

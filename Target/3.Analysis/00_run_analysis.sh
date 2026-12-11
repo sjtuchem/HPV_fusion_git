@@ -40,6 +40,7 @@ echo "[STEP 1/3] Collecting Target v5 50 bp breakpoints..."
 python3 "${SCRIPT_DIR}/collect_target_breakpoints.py" \
     --run-root "${TARGET_RESULT_DIR}" \
     --target-code-root "${TARGET_CODE_ROOT}" \
+    --workers "${TARGET_ANALYSIS_WORKERS:-4}" \
     --out "${TARGET_V5_TSV}"
 
 echo "[STEP 2/3] Summarizing HPV16:226 primer-anchored results..."

@@ -9,6 +9,9 @@ import gzip
 import json
 import sys
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 
 
@@ -117,7 +120,7 @@ def read_target_sample(sample: Path, select_representatives, revcomp, quality_aw
         if int(row["raw_reads_50bp"] or 0) > 0:
             events[row_key(row)].append(row)
     if not events:
-        return
+        return []
 
     flag = "pass_highconf_selected_50bp"
     evidence = [row for row in read_tsv(artifact(prefix, "fusion_evidence.final.tsv.gz"))
@@ -154,6 +157,7 @@ def read_target_sample(sample: Path, select_representatives, revcomp, quality_aw
     target_event_ids = {row["event_id"] for rows in events.values() for row in rows if row.get("event_id")}
     member_to_parent, attached_children, has_corrected_table = load_corrected_umi_map(prefix, target_event_ids)
 
+    breakpoints = []
     for k, rows in events.items():
         original = support[k]
         reads = sum(n for n, _ in original.values())
@@ -234,7 +238,8 @@ def read_target_sample(sample: Path, select_representatives, revcomp, quality_aw
             if observed["junction_left_arm"] == "HUMAN":
                 left, gap, right = revcomp(right), revcomp(gap), revcomp(left)
             value.update(dict(zip(PREVIEW, (left[-20:], gap, right[:20]))))
-        yield value
+        breakpoints.append(value)
+    return breakpoints
 
 
 def main() -> int:
@@ -242,7 +247,10 @@ def main() -> int:
     parser.add_argument("--run-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--target-code-root", type=Path, default=TARGET_ROOT)
+    parser.add_argument("--workers", type=int, default=1, help="Maximum number of samples processed concurrently")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be a positive integer")
 
     module_dir = args.target_code_root / "2.HPV-target"
     if not (module_dir / "fusion_common.py").is_file():
@@ -260,16 +268,26 @@ def main() -> int:
     if not samples:
         parser.error("No per-sample 2.HPV-target final event files found")
 
+    workers = min(args.workers, len(samples))
+    print(f"[ANALYSIS WORKERS] {workers} for {len(samples)} samples", flush=True)
+    collect = partial(
+        read_target_sample,
+        select_representatives=select_representatives,
+        revcomp=fusion_common.revcomp,
+        quality_aware_families=fragment_umi.quality_aware_families,
+    )
+    pool = (
+        ProcessPoolExecutor(max_workers=workers, initializer=csv.field_size_limit, initargs=(sys.maxsize,))
+        if workers > 1 else nullcontext()
+    )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     temporary = args.out.with_name(args.out.name + ".tmp")
     total = 0
-    with temporary.open("w", encoding="utf-8", newline="") as handle:
+    with pool as executor, temporary.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, FIELDS, delimiter="\t", lineterminator="\n")
         writer.writeheader()
-        for sample in samples:
-            rows = list(read_target_sample(
-                sample, select_representatives, fusion_common.revcomp, fragment_umi.quality_aware_families
-            ))
+        results = executor.map(collect, samples) if executor is not None else map(collect, samples)
+        for sample, rows in zip(samples, results):
             writer.writerows(rows)
             total += len(rows)
             print(sample.name, len(rows), flush=True)
