@@ -29,7 +29,7 @@ import sys
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 import pandas as pd
 
@@ -255,11 +255,14 @@ def is_paired_r2_record(read_id: str) -> bool:
     return bool(sep and source == "R2")
 
 
-def make_signature(fastq: Path, primer_sha256: str, anchor: str, include_r2: bool) -> Dict[str, object]:
+def make_signature(
+    fastq: Path, primer_sha256: str, primer_sheet: str, anchor: str, include_r2: bool
+) -> Dict[str, object]:
     st = fastq.stat()
     return {
         "algorithm_version": ALGORITHM_VERSION,
         "primer_sha256": primer_sha256,
+        "primer_sheet": primer_sheet,
         "anchor": anchor,
         "include_r2": include_r2,
         "fastq_path": str(fastq.resolve()),
@@ -269,13 +272,48 @@ def make_signature(fastq: Path, primer_sha256: str, anchor: str, include_r2: boo
 
 
 def manifest_matches(path: Path, signature: Dict[str, object]) -> bool:
-    if not path.exists():
-        return False
     try:
         old = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return False
-    return old == signature
+    if not isinstance(old, dict):
+        return False
+    old.pop("counted_reads", None)
+    old.pop("skipped_r2_reads", None)
+
+    # Older manifests omitted the sheet. The saved detail rows are checked against
+    # the currently selected sheet before any results are reused.
+    expected = signature.copy()
+    if "primer_sheet" not in old:
+        expected.pop("primer_sheet", None)
+    return old == expected
+
+
+def read_cached_result(
+    detail_file: Path, overall_file: Path, sample_id: str, patterns: List[Pattern]
+) -> Optional[Tuple[List[Dict[str, object]], Dict[str, object]]]:
+    identity_columns = ["sample_id", "gene", "number", "target_type", "seq"]
+    try:
+        detail = pd.read_csv(
+            detail_file, dtype=dict.fromkeys(identity_columns, str),
+            keep_default_na=False, float_precision="round_trip",
+        )
+        overall = pd.read_csv(
+            overall_file, dtype={"sample_id": str}, keep_default_na=False, float_precision="round_trip",
+        )
+        saved_patterns = list(detail[identity_columns].itertuples(index=False, name=None))
+        if len(overall) != 1 or overall.at[0, "sample_id"] != sample_id:
+            return None
+        if "count_pipe_anchor" not in detail or "total_reads" not in overall:
+            return None
+        int(overall.at[0, "total_reads"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+    expected_patterns = [(sample_id, p.gene, p.number, p.target_type, p.seq) for p in patterns]
+    if saved_patterns != expected_patterns:
+        return None
+    return detail.to_dict("records"), overall.iloc[0].to_dict()
 
 
 def analyze_sample(
@@ -286,6 +324,7 @@ def analyze_sample(
     anchor: str,
     sample_out_root: Path,
     primer_sha256: str,
+    primer_sheet: str,
     include_r2: bool,
     force: bool,
 ) -> Tuple[List[Dict[str, object]], Dict[str, object]]:
@@ -296,7 +335,7 @@ def analyze_sample(
     overall_file = sample_dir / f"overall_onTargetRate_{sample_id}.csv"
     manifest_file = sample_dir / "analysis_manifest.json"
 
-    signature = make_signature(fastq, primer_sha256, anchor, include_r2)
+    signature = make_signature(fastq, primer_sha256, primer_sheet, anchor, include_r2)
 
     # ---------------------------------------------------------
     # 签名一致即跳过：仅当三个核心结果文件均存在且非空，
@@ -305,25 +344,15 @@ def analyze_sample(
     # ---------------------------------------------------------
     if (
         not force
-        and detail_file.exists() and detail_file.stat().st_size > 0
-        and legacy_file.exists() and legacy_file.stat().st_size > 0
-        and overall_file.exists() and overall_file.stat().st_size > 0
+        and all(path.is_file() and path.stat().st_size > 0 for path in (detail_file, legacy_file, overall_file))
         and manifest_matches(manifest_file, signature)
     ):
-        print(f"[SKIP] {sample_id}: existing count results match current input/primer signature")
-        detail_df = pd.read_csv(detail_file)
-        rows = detail_df.to_dict("records")
-        overall_df = pd.read_csv(overall_file)
-        if overall_df.empty:
-            raise ValueError(f"Existing overall result is empty: {overall_file}")
-        overall = overall_df.iloc[0].to_dict()
-        return rows, overall
-    if (
-        not force
-        and detail_file.exists()
-        and not manifest_matches(manifest_file, signature)
-    ):
-        print(f"[RERUN] {sample_id}: input FASTQ, primer Excel, or anchor signature changed; recalculating OTR")
+        cached_result = read_cached_result(detail_file, overall_file, sample_id, patterns)
+        if cached_result is not None:
+            print(f"[SKIP] {sample_id}: existing count results match current input/primer signature")
+            return cached_result
+    if not force and detail_file.exists():
+        print(f"[RERUN] {sample_id}: saved results are incomplete or do not match current inputs")
 
     print("=" * 70)
     print(f"[COUNT] Sample: {sample_id}")
@@ -399,6 +428,8 @@ def analyze_sample(
             "anchor_within_target_pct": (ca / c * 100.0) if c else 0.0,
         })
 
+    # Invalidate the previous completion marker before replacing any CSV.
+    manifest_file.unlink(missing_ok=True)
     pd.DataFrame(rows).to_csv(detail_file, index=False)
 
     # Legacy-like lib file: one count|count_anchor row per search sequence + final total_reads row.
@@ -487,6 +518,7 @@ def main() -> int:
             anchor=anchor,
             sample_out_root=sample_out_root,
             primer_sha256=primer_sha256,
+            primer_sheet=args.primer_sheet,
             include_r2=args.include_r2,
             force=args.force,
         )

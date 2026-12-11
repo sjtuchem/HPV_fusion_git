@@ -4,7 +4,7 @@
 
 | 目录 | 定位 | 阶段与默认结果路径 |
 | --- | --- | --- |
-| `Target/` | **靶向建库 UMI 融合分析独立套件**（零引用 `RNAseq/`） | `0.Prepare` → `1.OTR` → `2.HPV-target` → `3.Analysis` → `4.Purify_UMI`（结果自动生成在 `Target/result/`） |
+| `Target/` | **靶向建库 UMI 融合分析独立套件**（零引用 `RNAseq/`） | `0.Prepare` → `1.OTR` → `2.HPV-target` → `3.Analysis`（结果自动生成在 `Target/result/`） |
 | `RNAseq/` | **RNA-seq 无 UMI 融合分析独立套件**（零引用 `Target/`） | `0.Prepare`（PEAR） → `1.HPV-RNAseq` → `2.Analysis`（结果自动生成在 `RNAseq/result/`） |
 | `Compare/` | **可选跨平台比对独立工具**（零代码依赖，仅读取两边产出的 TSV） | `00_run_compare.sh`（结果自动生成在 `Compare/result/`） |
 
@@ -28,11 +28,15 @@ export LC_ALL=C
 # 1) 0.Prepare：自动扫描原始目录并填充 Target/1.OTR/samples.tsv（不依赖 .xlsx）
 #    先 --dry-run 预览；若 1.OTR/samples.tsv 已有旧样本，按提示选择 --append 或 --overwrite
 bash Target/0.Prepare/01_scan_samples.sh \
-    /data2/lindf/1_rawdata_fastq/HPV_fusion_lib/Targeted_Library_Rawdata/Targeted_Library_Cell/libExpression \
+    /data2/lindf/1_rawdata_fastq/HPV_fusion_lib/Targeted_Library_Rawdata/Targeted_Library_Tissue/Lib_Expression \
     --dry-run
 
 bash Target/0.Prepare/01_scan_samples.sh \
     /data2/lindf/1_rawdata_fastq/HPV_fusion_lib/Targeted_Library_Rawdata/Targeted_Library_Cell/libExpression \
+    --dry-run
+
+bash Target/0.Prepare/01_scan_samples.sh \
+    /data2/lindf/1_rawdata_fastq/HPV_fusion_lib/Targeted_Library_Rawdata/Targeted_Library_Tissue/Lib_Expression \
     --overwrite
 
 # 2) 1.OTR：确认 Target/1.OTR/config.sh 中的 RAW_DIR 与并行线程后运行
@@ -48,24 +52,23 @@ nohup bash 00_run_batch.sh > target.nohup.log 2>&1 &
 # 4) 3.Analysis：汇总常规 v5 与 HPV16:226 专项并生成 Target/result/3.Analysis/index.html
 cd ../3.Analysis
 bash 00_run_analysis.sh
-
-# 5) 4.Purify_UMI（可选）：核查 MAIN 跨样本 UMI 共享/污染并生成交互式再筛选网页 Target/result/4.Purify_UMI/index.html
-cd ../4.Purify_UMI
-bash 00_run_purify_umi.sh
 ```
 
-> **注意**：第 2 → 3 → 4 步必须**等上一步跑完再启动下一步**（带 `&` 放入后台后不能同时回车往下贴）。如果不想守着等，可以在第 1 步扫描并核对好 `Target/1.OTR/config.sh` 里的 `RAW_DIR` 后，在仓库根目录用一条后台命令顺序串联第 2 → 3 → 4 步（任何一步失败会自动中止）：
->
+> **注意**：第 2 → 3 → 4 步必须**等上一步跑完再启动下一步**（带 `&` 放入后台后不能同时回车往下贴）。如果不想守着等，可以在第 1 步扫描并核对好 `Target/1.OTR/config.sh` 里的 `RAW_DIR` 后，在仓库根目录用一条后台命令顺序串联第 2 → 3 → 4 步（任何一步失败会自动中止）fastp 单进程上限就是 16 线程：
+>（fastp 单进程上限就是 16 线程，按空闲内存定 PARALLEL_JOBS（大约 可用内存GB ÷ 35），把单样本 THREADS_PER_SAMPLE调大）
 > ```bash
-> nohup bash -c '
->   set -euo pipefail
->   export LC_ALL=C
->   bash Target/1.OTR/00_run_all.sh
->   bash Target/2.HPV-target/00_run_batch.sh
->   bash Target/3.Analysis/00_run_analysis.sh
-> ' > target_all.nohup.log 2>&1 &
-> ```
 
+nohup bash -c '
+  set -euo pipefail
+  export LC_ALL=C
+  PARALLEL_JOBS=4 THREADS=16 bash Target/1.OTR/00_run_all.sh
+  PARALLEL_JOBS=8 THREADS_PER_SAMPLE=8 bash Target/2.HPV-target/00_run_batch.sh
+  bash Target/3.Analysis/00_run_analysis.sh
+' > target_all.nohup.log 2>&1 &
+
+> ```
+看进度
+tail -f target_all.nohup.log 
 ---
 
 ## 2. 独立运行 RNA-seq 流程（`RNAseq/`）
@@ -97,15 +100,18 @@ bash 00_run_analysis.sh
 > **注意**：同样必须**等上一步跑完再启动下一步**。如果在第 1 步扫描并核对好 `RNAseq/0.Prepare/config.sh` 后想一次性后台串联第 2 → 3 → 4 步，可在仓库根目录执行：
 >
 > ```bash
-> nohup bash -c '
->   set -euo pipefail
->   export LC_ALL=C
->   bash RNAseq/0.Prepare/00_run_step1_batch.sh
->   bash RNAseq/1.HPV-RNAseq/00_run_batch.sh
->   bash RNAseq/2.Analysis/00_run_analysis.sh
-> ' > rnaseq_all.nohup.log 2>&1 &
-> ```
 
+nohup bash -c '
+  set -euo pipefail
+  export LC_ALL=C
+  PARALLEL_JOBS=4 THREADS=16 bash RNAseq/0.Prepare/00_run_step1_batch.sh
+  PARALLEL_JOBS=8 THREADS_PER_SAMPLE=8 bash RNAseq/1.HPV-RNAseq/00_run_batch.sh
+  bash RNAseq/2.Analysis/00_run_analysis.sh
+' > rnaseq_all.nohup.log 2>&1 &
+
+> ```
+看进度
+tail -f rnaseq_all.nohup.log
 ---
 
 ## 3. 可选：跨平台比对（`Compare/`）
@@ -125,7 +131,6 @@ bash Compare/00_run_compare.sh
 ```bash
 python3 Target/0.Prepare/99_self_test.py
 python3 Target/3.Analysis/99_self_test.py
-python3 Target/4.Purify_UMI/99_self_test.py
 python3 RNAseq/0.Prepare/99_self_test.py
 python3 RNAseq/1.HPV-RNAseq/99_self_test.py
 python3 RNAseq/1.HPV-RNAseq/99_batch_self_test.py
