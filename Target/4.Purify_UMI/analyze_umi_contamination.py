@@ -11,6 +11,9 @@ import json
 import shutil
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -68,7 +71,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--match-mode", choices=("umi_only", "tube_umi"), default="umi_only", help="Cross-sample UMI match mode")
     p.add_argument("--min-exclusive-umi", type=int, default=0, help="When shared > 0, optionally require exclusive UMI >= N")
     p.add_argument("--scope", default="靶向 MAIN 事件跨样本 UMI 污染核查与再筛选", help="Scope label shown in HTML header")
-    return p.parse_args()
+    p.add_argument("--workers", type=int, default=1, help="Maximum concurrent sample extraction processes")
+    args = p.parse_args()
+    if args.workers < 1:
+        p.error("--workers must be a positive integer")
+    return args
 
 
 def read_tsv(path: Path) -> Tuple[List[str], List[dict]]:
@@ -321,6 +328,13 @@ def write_tsv(path: Path, fields: Sequence[str], rows: Iterable[dict]) -> None:
     tmp.replace(path)
 
 
+def extract_sample_umis(result_dir, sample, v5_keys, primer_keys, quality_aware_families):
+    sample_dir = result_dir / sample
+    v5_map, method = extract_v5_sample_umis(sample_dir, v5_keys, quality_aware_families)
+    primer_map = extract_primer_sample_umis(sample_dir, primer_keys)
+    return sample, v5_map, method, primer_map
+
+
 def main() -> int:
     args = parse_args()
     csv.field_size_limit(sys.maxsize)
@@ -336,6 +350,7 @@ def main() -> int:
     sys.path.insert(0, str(module_dir))
     import fragment_umi
 
+    print("[PURIFY STAGE] Reading MAIN events", flush=True)
     orig_fields, main_rows = read_tsv(args.main_tsv)
     if not orig_fields:
         raise ValueError(f"Target.MAIN.tsv has no header: {args.main_tsv}")
@@ -346,6 +361,7 @@ def main() -> int:
     v5_needed_by_sample: Dict[str, Set[EventKey]] = defaultdict(set)
     primer_needed_by_sample: Dict[str, Dict[str, EventKey]] = defaultdict(dict)
     row_infos: List[dict] = []
+    rows_by_sample: Dict[str, List[dict]] = defaultdict(list)
 
     for idx, row in enumerate(main_rows):
         sample = row["sample"].strip()
@@ -392,32 +408,45 @@ def main() -> int:
             "tube_umis": set(),
             "umi_source_method": "",
         })
+        rows_by_sample[sample].append(row_infos[-1])
 
     all_samples = sorted(set(v5_needed_by_sample) | set(primer_needed_by_sample))
-    for sample in all_samples:
-        sdir = args.target_result_dir / sample
-        v5_map, v5_method = extract_v5_sample_umis(
-            sdir, v5_needed_by_sample.get(sample, set()), fragment_umi.quality_aware_families
-        )
-        primer_map = extract_primer_sample_umis(sdir, primer_needed_by_sample.get(sample, {}))
-        for info in row_infos:
-            if info["sample"] != sample:
-                continue
-            ek = info["event_key"]
-            v5_set = v5_map.get(ek, set())
-            sp_set = primer_map.get(ek, set())
-            info["tube_umis"] = v5_set | sp_set
-            parts = []
-            if v5_set:
-                parts.append(f"{v5_method}:{len(v5_set)}")
-            elif info["source_class"] in ("v5_only", "v5_and_primer"):
-                parts.append(f"{v5_method}:0")
-            if sp_set:
-                parts.append(f"primer_pass:{len(sp_set)}")
-            elif info["source_class"] in ("primer_only", "v5_and_primer"):
-                parts.append("primer_pass:0")
-            info["umi_source_method"] = ";".join(parts)
+    total_samples = len(all_samples)
+    workers = min(args.workers, total_samples)
+    print(f"[PURIFY EXTRACT] workers={workers} samples={total_samples}", flush=True)
+    extract = partial(extract_sample_umis, args.target_result_dir,
+                      quality_aware_families=fragment_umi.quality_aware_families)
+    sample_inputs = (
+        (sample, v5_needed_by_sample.get(sample, set()), primer_needed_by_sample.get(sample, {}))
+        for sample in all_samples
+    )
+    pool = (
+        ProcessPoolExecutor(max_workers=workers, initializer=csv.field_size_limit, initargs=(sys.maxsize,))
+        if workers > 1 else nullcontext()
+    )
+    with pool as executor:
+        if executor is None:
+            results = (extract(*inputs) for inputs in sample_inputs)
+        else:
+            completed = as_completed(executor.submit(extract, *inputs) for inputs in sample_inputs)
+            results = (future.result() for future in completed)
 
+        for done, (sample, v5_map, v5_method, primer_map) in enumerate(results, start=1):
+            for info in rows_by_sample[sample]:
+                ek = info["event_key"]
+                v5_set = v5_map.get(ek, set())
+                sp_set = primer_map.get(ek, set())
+                info["tube_umis"] = v5_set | sp_set
+                parts = []
+                if v5_set or info["source_class"] in ("v5_only", "v5_and_primer"):
+                    parts.append(f"{v5_method}:{len(v5_set)}")
+                if sp_set or info["source_class"] in ("primer_only", "v5_and_primer"):
+                    parts.append(f"primer_pass:{len(sp_set)}")
+                info["umi_source_method"] = ";".join(parts)
+            print(f"[PURIFY PROGRESS] sample={sample} done={done}/{total_samples} "
+                  f"remaining={total_samples - done}", flush=True)
+
+    print("[PURIFY STAGE] Comparing UMI sets across samples", flush=True)
     rows_by_event: Dict[EventKey, List[dict]] = defaultdict(list)
     for info in row_infos:
         rows_by_event[info["event_key"]].append(info)
@@ -626,6 +655,7 @@ def main() -> int:
         )
     )
 
+    print("[PURIFY STAGE] Writing tables and HTML report", flush=True)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     audit_fields = [*orig_fields, *AUDIT_EXTRA_FIELDS]
     write_tsv(args.out_dir / "Target.MAIN.umi_contamination.tsv", audit_fields, audit_rows)

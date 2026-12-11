@@ -287,9 +287,19 @@ def test_purify_umi_workflow() -> None:
             "DEFAULT_MAX_SHARED_PCT": "50",
             "DEFAULT_MATCH_MODE": "umi_only",
             "REQUIRE_MIN_EXCLUSIVE_UMI": "0",
+            "PURIFY_UMI_WORKERS": "16",
         })
         proc = subprocess.run(["bash", str(RUNNER)], env=env, text=True, capture_output=True)
         assert proc.returncode == 0, proc.stderr + proc.stdout
+        sample_count = len({row["sample"] for row in main_rows})
+        assert f"[PURIFY EXTRACT] workers={sample_count} samples={sample_count}" in proc.stdout, proc.stdout
+        progress_lines = [line for line in proc.stdout.splitlines() if line.startswith("[PURIFY PROGRESS]")]
+        assert len(progress_lines) == sample_count and progress_lines[-1].endswith("remaining=0"), progress_lines
+
+        serial_dir = root / "4.Purify_UMI_serial"
+        serial_env = dict(env, OUT_DIR=str(serial_dir), PURIFY_UMI_WORKERS="1")
+        serial = subprocess.run(["bash", str(RUNNER)], env=serial_env, text=True, capture_output=True)
+        assert serial.returncode == 0, serial.stderr + serial.stdout
 
         for fn in (
             "index.html", "app.js", "style.css",
@@ -297,6 +307,7 @@ def test_purify_umi_workflow() -> None:
             "Target.MAIN.umi_shared_pairs.tsv", "umi_purify_summary.json",
         ):
             assert (out_dir / fn).is_file(), f"missing output {fn}"
+            assert (out_dir / fn).read_bytes() == (serial_dir / fn).read_bytes(), fn
 
         audit = read_tsv(out_dir / "Target.MAIN.umi_contamination.tsv")
         assert len(audit) == 8
@@ -357,6 +368,7 @@ def test_purify_umi_workflow() -> None:
         env_empty["OUT_DIR"] = str(empty_out)
         proc_empty = subprocess.run(["bash", str(RUNNER)], env=env_empty, text=True, capture_output=True)
         assert proc_empty.returncode == 0, proc_empty.stderr + proc_empty.stdout
+        assert "[PURIFY EXTRACT] workers=0 samples=0" in proc_empty.stdout, proc_empty.stdout
         assert json.loads((empty_out / "umi_purify_summary.json").read_text(encoding="utf-8"))["total_main_events"] == 0
 
 

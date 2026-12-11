@@ -126,6 +126,32 @@ bash Compare/00_run_compare.sh
 
 ---
 
+## 查看任务进度
+
+从项目根目录运行 `tail -F target_all.nohup.log` 或 `tail -F rnaseq_all.nohup.log`。也可以另开终端执行 `pgrep -af 'HPV_fusion|02_calculate_on_target_rates[.]py|analyze_umi_contamination[.]py'` 查看进程。`Ctrl+C` 退出 `tail` 后，使用 `nohup` 启动的任务会继续运行。
+
+对于使用 GNU Parallel 的批次，启动日志里的 `[BATCH LOG]` 指向该次运行，`[SAMPLES]` 是本批总数。用下面的命令查看已成功、失败、还没结束的样本数。将 `batch_dir` 设置为**要查看的那次批次**日志中打印的路径。
+
+```bash
+batch_dir=/path/from/BATCH_LOG
+plan="$batch_dir/sample_names.txt"
+[[ -f "$plan" ]] || plan="$batch_dir/sample_ids.txt"  # RNAseq PEAR 预处理
+if [[ -f "$plan" && -f "$batch_dir/parallel.joblog" ]]; then
+  awk -v n="$(wc -l < "$plan")" '
+    NR > 1 && $7 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ {
+      if ($7 == 0 && $8 == 0) ok++; else fail++
+    }
+    END {
+      printf "成功 %d / %d，失败 %d，尚未结束 %d，尚未成功 %d\n",
+             ok, n, fail, n-ok-fail, n-ok
+    }' "$batch_dir/parallel.joblog"
+else
+  echo "等待样本清单或 parallel.joblog 生成"
+fi
+```
+
+`尚未结束` 包含正在运行和还在排队的样本；本次校验后成功复用的样本计入成功。OTR 计数、报告和 Purify_UMI 的进度标记见 [Target 各阶段](Target/README.md#查看任务进度)、[RNAseq 各阶段](RNAseq/README.md#查看任务进度) 和 [Compare](Compare/README.md#查看任务进度)。
+
 ## 全套自测
 
 ```bash

@@ -52,6 +52,7 @@ python3 "${SCRIPT_DIR}/analyze_umi_contamination.py" \
     --max-shared-pct "${DEFAULT_MAX_SHARED_PCT}" \
     --match-mode "${DEFAULT_MATCH_MODE}" \
     --min-exclusive-umi "${REQUIRE_MIN_EXCLUSIVE_UMI}" \
+    --workers "${PURIFY_UMI_WORKERS:-16}" \
     --scope "${PURIFY_SCOPE}"
 
 echo "============================================================"

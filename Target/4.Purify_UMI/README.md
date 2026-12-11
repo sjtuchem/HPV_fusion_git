@@ -19,6 +19,23 @@ DEFAULT_MATCH_MODE=umi_only \
 bash Target/4.Purify_UMI/00_run_purify_umi.sh
 ```
 
+## 高并行运行
+
+在项目根目录启动，默认最多并行提取 16 个样本的 UMI，可用 `PURIFY_UMI_WORKERS` 调整。后续跨样本比较和报告输出由主进程执行。用 `PURIFY_UMI_WORKERS=1` 可串行运行。
+
+```bash
+nohup env PURIFY_UMI_WORKERS=16 bash Target/4.Purify_UMI/00_run_purify_umi.sh \
+  > purify_umi.nohup.log 2>&1 &
+
+tail -F purify_umi.nohup.log
+```
+
+## 查看任务进度
+
+`[PURIFY EXTRACT] workers=16 samples=N` 给出实际进程数和待提取总样本数；总数来自 `Target.MAIN.tsv` 中需要提取 UMI 的样本。每完成一个样本就打印 `[PURIFY PROGRESS] ... done=已提取/总数 remaining=剩余`，包括仍在运行的样本在内，剩余数会逐个减小。`remaining=0` 后看 `[PURIFY STAGE]` 确认正在比较或写报告，看到 `All done.` 和 `HTML Report` 代表这个任务完成。
+
+若前台启动或忘记重定向日志，可读 `Target/result/4.Purify_UMI/run_purify_umi_*.log` 中**本次**运行的文件。
+
 ## 输出文件说明
 
 - `index.html`（配套 `app.js`、`style.css`）：交互式离线网页。支持滑块/输入框实时调节 **最大允许共享 UMI 比例 (%)**（默认 `≤ 20%` 保留，`> 阈值` 剔除）、切换 UMI 匹配口径（`umi_only` 跨 A/B 管 vs `tube_umi` 严格同管）、按共享比例/角色筛选排序，点击样本名展开同断点全部样本横向对比，并支持**一键按当前网页阈值导出新的 `Target.MAIN.purified_le<pct>pct.tsv`**。

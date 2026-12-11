@@ -47,6 +47,14 @@ bash 00_run_analysis.sh
 >
 > 说明：`0.Prepare`（PEAR）与 `1.HPV-RNAseq` 均支持按输入签名自动 `[SKIP]` 断点续跑（若原 FASTQ 变更而未设强制重跑会报错保护），且默认强制保留所有过程文件。
 
+## 查看任务进度
+
+整条流程后台运行时，从项目根目录执行 `tail -F rnaseq_all.nohup.log`。
+
+- [原始目录扫描和 PEAR 预处理](0.Prepare/README.md#查看任务进度)。PEAR 用启动日志中的 `[SAMPLES]` 和本批 `parallel.joblog` 查剩余样本。
+- [HPV-RNAseq 批量比对](1.HPV-RNAseq/README_使用说明.txt)。使用这一阶段的 `[BATCH LOG]`，按[根目录的批次计数命令](../README.md#查看任务进度)统计还没完成的样本。
+- [分析和报告](2.Analysis/README.md#查看任务进度)。先统计断点收集已完成的样本，最后确认 `HTML Report` 已打印。
+
 ## 自测
 
 ```bash

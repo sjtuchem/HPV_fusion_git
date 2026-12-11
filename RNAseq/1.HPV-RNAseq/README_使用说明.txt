@@ -153,3 +153,11 @@ RESULT_DIR=/path/to/RNAseq_R2_results bash 00_run_one_logged.sh 2 /path/to/rna-r
 ```
 
 批跑时复制样本清单，把第二列换成已准备好的新 FASTQ，再传给批量入口。
+
+查看任务进度
+------------
+在项目根目录运行 `tail -F RNAseq/1.HPV-RNAseq/rnaseq.nohup.log`；跑整条链时改看 `rnaseq_all.nohup.log`。
+本阶段的 `[SAMPLES]` 是本批总数，`[BATCH LOG]` 是本批日志目录。查看该目录下的 `parallel.joblog`，
+第 7、8 列均为 0 的任务数就是已成功数（含通过校验的复用）。总数减去已成功数，是仍未成功的样本数。
+区分正在运行与失败时，使用根目录 README.md 的「查看任务进度」命令。
+日志出现 `[DONE] All listed samples are COMPLETE_PASS` 表示整批成功。

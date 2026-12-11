@@ -28,6 +28,10 @@ OUT_DIR=/path/to/compare_report \
 bash Compare/00_run_compare.sh
 ```
 
+## 查看任务进度
+
+这一步按事件集合做跨平台比较，日志没有样本剩余数。启动后可用 `pgrep -af 'compare_and_render[.]py'` 查当前进程。从项目根目录运行 `tail -F "$(ls -t Compare/result/run_compare_*.log | head -n 1)"` 追踪最新日志（使用自定义 `OUT_DIR` 时替换路径）。`All done.` 和 `HTML Report` 出现时已完成。
+
 ## 主要输出
 - `index.html`：交互式比对网页（含 `226 专项片段` 与 `226 专项校正 UMI`）
 - `Comparison.MAIN.tsv`：常规 v5 + 226 专项合并后 vs RNA-seq 主结果

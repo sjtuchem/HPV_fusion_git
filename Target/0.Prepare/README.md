@@ -21,6 +21,10 @@ bash Target/0.Prepare/01_scan_samples.sh \
 
 写完后确认 [Target/1.OTR/config.sh](../1.OTR/config.sh) 中的 `RAW_DIR` 与刚才扫描的目录一致，即可直接运行 `cd Target/1.OTR && bash 00_run_all.sh`。
 
+## 查看任务进度
+
+原始目录扫描是一次性生成样本清单，没有逐样本完成计数。启动后可在另一终端执行 `pgrep -af 'Target/0[.]Prepare/scan_samples[.]py'` 查看进程。扫描结果里的 `[DONE] Wrote ... READY sample(s)` 是写入的样本数；`[DONE] Appended ...` 只统计新追加的样本。进入 OTR 后再按 [Target 流程进度](../README.md#查看任务进度)查看待处理样本。
+
 ## 常用选项
 
 - `--dry-run`：仅扫描并打印汇总，不写文件

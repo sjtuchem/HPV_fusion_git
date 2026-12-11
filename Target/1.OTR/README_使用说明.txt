@@ -212,3 +212,22 @@ V3 更新：一步生成 OTR 统计 + 2.HPV-target 配对输入（2026-12-08）
 3. 01_pear 原始拆分结果默认保留（config.sh 中 KEEP_PEAR_RAW=1）；如需省空间可改为 KEEP_PEAR_RAW=0（仍保留 *_pear.log）。
 4. 后续衔接 2.HPV-target 只需一步：
    bash 2.HPV-target/00_run_batch.sh <1.OTR_RESULT_DIR>/hpv_target.sample.list
+
+查看任务进度（从项目根目录运行）
+--------------------------------
+在另一个终端执行 tail -F Target/1.OTR/otr.nohup.log。若跑整条链，改看 target_all.nohup.log。
+
+预处理：日志的 `Preprocessing enabled samples: N` 是总数。默认 GNU Parallel 记录位于
+Target/result/1.OTR/logs/preprocess_parallel.joblog。第 7、8 列均为 0 的样本已成功：
+
+   awk 'NR>1 && $7==0 && $8==0 {n++} END{print n+0}' Target/result/1.OTR/logs/preprocess_parallel.joblog
+
+计数：`Enabled samples` 是总数，`[DONE] ...: total_reads=` 和 `[SKIP]`（复用结果）各加一个完成样本：
+
+   awk '/^Enabled samples[[:space:]]*:/{n=$NF; done=0}
+        n && /^\[PIPELINE\]/{exit}
+        n && (/^\[DONE\] .*: total_reads=/ || /^\[SKIP\] /){done++}
+        END{if(n) printf "计数完成 %d / %d，剩 %d\n",done,n,n-done;
+            else print "尚未开始 OTR 计数"}' Target/1.OTR/otr.nohup.log
+
+`Preprocessing done.` 表示 paired FASTQ 准备完毕；看到 `All done.` 时 OTR 的计数和汇总也已结束。

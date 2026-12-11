@@ -28,6 +28,20 @@ bash 00_run_batch.sh
 
 若确需兼容旧版仅含 `assembled + R1` 的 `*_qc1.fastq.gz`，需显式设置 `REQUIRE_PAIRED_INPUT=0`。
 
+## 查看任务进度
+
+在项目根目录执行 `tail -F Target/2.HPV-target/target.nohup.log`。整条链运行时，改看 `target_all.nohup.log`。最新一批的 `[SAMPLES]` 给出总数，`[HPV16:226 DONE]` 表示一个样本已完成 v5 和 226（含校验后成功复用）。例如在项目根目录运行：
+
+```bash
+log=Target/2.HPV-target/target.nohup.log
+awk '/^\[SAMPLES\]/{n=$NF; done=0}
+     n && /\[HPV16:226 DONE\]/{done++}
+     END{if(n) printf "已完成 %d / %d，尚未成功 %d\n",done,n,n-done;
+         else print "暂未进入样本批处理"}' "$log"
+```
+
+若要把失败和仍在运行的样本分开，按本批 `[BATCH LOG]` 查看[批次进度](../../README.md#查看任务进度)。`[DONE] All listed samples are COMPLETE_PASS` 表示整个批次成功。
+
 ## 单样本运行
 
 ```bash

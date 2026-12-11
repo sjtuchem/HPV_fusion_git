@@ -29,4 +29,10 @@ cd ../1.HPV-RNAseq
 nohup bash 00_run_batch.sh > rnaseq.nohup.log 2>&1 &
 ```
 
+## 查看任务进度
+
+目录扫描一次性生成样本清单。`pgrep -af 'RNAseq/0[.]Prepare/scan_samples[.]py'` 可查是否仍在扫描；`[DONE] Wrote ...` 或 `[DONE] Appended ...` 出现时会给出写入或追加的样本数。
+
+PEAR 预处理启动后，从项目根目录执行 `tail -F RNAseq/0.Prepare/step1_batch.nohup.log`（整条链运行时改为 `rnaseq_all.nohup.log`）。根据 `[BATCH LOG]` 用[批次进度命令](../../README.md#查看任务进度)查看成功和剩余数；预处理的清单名是 `sample_ids.txt`。若 `PARALLEL_JOBS=1`，从该阶段的 `[SAMPLES]` 减去日志中的 `[DONE] ..._merged.fastq.gz` 行数。
+
 > 说明：如已有手工整理的 `samples.tsv` 且只填了样本名和 `.`，`00_run_step1_batch.sh` 会在 `${DATA_LOC}/${sample_id}/` 下自动匹配唯一双端 FASTQ；`step1` 已支持按原始 R1/R2 签名自动 `[SKIP]` 断点续跑，若原文件被替换且未设置 `FORCE_RERUN_PEAR=1` 会报错拦截。

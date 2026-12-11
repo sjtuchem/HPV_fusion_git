@@ -53,6 +53,18 @@ bash 00_run_purify_umi.sh
 >
 > 说明：`1.OTR` 与 `2.HPV-target`（含常规 v5 和 HPV16:226 专项）均支持按输入签名自动 `[SKIP]` 断点续跑，且默认强制保留全部原始 PEAR 与中间产物文件。
 
+## 查看任务进度
+
+整条流程后台运行时，在项目根目录执行 `tail -F target_all.nohup.log`。分阶段启动时，查看该阶段的 `nohup` 日志或它自己输出的运行日志。
+
+| 阶段 | 查看完成数和剩余数 |
+| --- | --- |
+| `0.Prepare` | 查看[扫描和样本清单进度](0.Prepare/README.md#查看任务进度) |
+| `1.OTR` | [分别统计预处理和计数](1.OTR/README_使用说明.txt)，两者均按样本计数 |
+| `2.HPV-target` | [查看本批 v5 和 226](2.HPV-target/README.md#查看任务进度)，以 226 完成数判断整批是否结束 |
+| `3.Analysis` | [查看断点汇总样本数和报告阶段](3.Analysis/README.md#查看任务进度) |
+| `4.Purify_UMI` | [查看 UMI 提取剩余数和报告阶段](4.Purify_UMI/README.md#查看任务进度) |
+
 ## 自测
 
 ```bash
