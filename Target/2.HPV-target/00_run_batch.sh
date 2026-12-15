@@ -33,6 +33,9 @@ check_result_root
 BATCH_ID="$(date '+%Y%m%d_%H%M%S')_$$"
 BATCH_DIR="${RESULT_DIR}/_batch_logs/${BATCH_ID}"
 mkdir -p "${BATCH_DIR}"
+BATCH_DIR="$(cd "${BATCH_DIR}" && pwd -P)"
+PARALLEL_JOBS_FILE="${BATCH_DIR}/parallel_jobs.txt"
+printf '%s\n' "${PARALLEL_JOBS}" > "${PARALLEL_JOBS_FILE}"
 JOBS_FILE="${BATCH_DIR}/validated_jobs.tsv"
 SAMPLE_NAMES_FILE="${BATCH_DIR}/sample_names.txt"
 VALIDATION_REPORT="${BATCH_DIR}/sample_list_validation.json"
@@ -67,8 +70,9 @@ echo "[STAR INDEX]         ${STAR_INDEX}"
 echo "[GENE ANNOTATION]    ${GENE_BED}"
 echo "[SAMPLES]            ${SAMPLE_COUNT}"
 echo "[PARALLEL JOBS]      ${PARALLEL_JOBS}"
+echo "[PARALLEL JOBS FILE] ${PARALLEL_JOBS_FILE}"
 echo "[THREADS / SAMPLE]   ${THREADS_PER_SAMPLE}"
-echo "[MAX ALIGN THREADS]  $((PARALLEL_JOBS * THREADS_PER_SAMPLE))"
+echo "[MAX ALIGN THREADS]  $((PARALLEL_JOBS * THREADS_PER_SAMPLE)) (at startup)"
 echo "[RESULT]             ${RESULT_DIR}/<sample>/"
 echo "[BATCH LOG]          ${BATCH_DIR}"
 echo "============================================================"
@@ -79,7 +83,7 @@ export VALIDATED_JOBS_FILE="${JOBS_FILE}"
 (
     cd "${CODE_DIR}"
     parallel \
-        --jobs "${PARALLEL_JOBS}" \
+        --jobs "${PARALLEL_JOBS_FILE}" \
         --line-buffer \
         --tagstring '[{}]' \
         --joblog "${BATCH_DIR}/parallel.joblog" \

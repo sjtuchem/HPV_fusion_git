@@ -1,28 +1,36 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>靶向与 RNA-seq 融合断点对比</title><link rel="stylesheet" href="style.css"><style>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>融合断点对比</title><link rel="stylesheet" href="style.css"><style>
 .switch,.table-tools{flex-wrap:wrap}.cards{margin-top:20px}.table-tools label{display:grid;gap:4px;font-size:.875rem;color:var(--muted)}.status{margin:12px 0;color:var(--muted)}.record-heading{align-items:center}.detail-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}.detail-grid section{overflow-wrap:anywhere}.badge{white-space:nowrap}.num{font-variant-numeric:tabular-nums}.records{scroll-margin-top:12px}
 </style></head><body>
-<header class="hero"><div class="wrap"><div class="mast">HPV–人融合 <a href="#records">断点明细</a></div><h1>靶向与 RNA-seq 融合断点对比</h1><p>统一 UMI 质量规则的靶向 MAIN + HPV16:226 专项，比较新版 RNA-seq</p><div class="switch" id="tabs" role="group" aria-label="检出范围"></div></div></header>
+<header class="hero"><div class="wrap"><div class="mast">HPV–人融合 <a href="#records">断点明细</a></div><h1>融合断点对比</h1><p><!-- TARGET_SCOPE --></p></div></header>
 <main class="wrap">
+<section class="panel pairing" aria-labelledby="pairing-title">
+  <div class="record-heading"><h2 id="pairing-title">样本配对</h2><a href="Comparison.sample_pairing.tsv" download>下载配对 TSV</a></div>
+  <p id="paired-count"></p>
+  <p id="left-unpaired"></p>
+  <p id="right-unpaired"></p>
+</section>
+<nav class="switch comparison-tabs" id="tabs" aria-label="检出范围"></nav>
 <p style="margin-top:20px"><button type="button" class="plain" id="main-switch" aria-pressed="true">MAIN 筛选：开启</button></p><section class="cards" id="cards" aria-label="比较概况"></section>
-<p class="notice" id="main-note"></p><p class="notice">靶向数据覆盖：<!-- TARGET_SCOPE -->。独立片段数仅在有逐片段证据时显示。旧预览的长度档未经核对时单独标识。</p>
+<p class="notice" id="main-note"></p>
 <section class="panel records" id="records">
 <div class="record-heading"><div><h2>断点明细</h2><p>点击样本名查看各来源的支持证据。</p></div><button class="plain" id="download">导出当前明细 TSV</button></div>
 <div class="table-tools">
 <label>检出范围<select id="view"></select></label>
 <label>搜索<input id="query" type="search" placeholder="样本、基因或断点"></label>
 <label>样本<select id="sample"></select></label>
-<label>靶向证据<select id="source"><option value="">不限</option><option value="primer">含 226 专项</option><option value="primer-only">仅 226 专项支持</option><option value="v5">含常规 v5</option></select></label>
-<label>排序<select id="sort"><option value="rna">RNA-seq reads</option><option value="v5">v5 reads</option><option value="primer">专项支持片段</option><option value="sample">样本</option></select></label>
+<label>来源证据<select id="source"><option value="">不限</option><option value="primer">含 226 专项</option><option value="primer-only">仅 226 专项支持</option><option value="v5">含常规 v5</option></select></label>
+<label>排序<select id="sort"></select></label>
 <button class="plain" id="clear">清除筛选</button>
 </div>
 <div class="status" id="status" role="status"></div>
-<div class="table-wrap"><table><thead><tr><th>样本</th><th>HPV 断点</th><th>人端坐标</th><th>基因</th><th>v5 50 bp reads</th><th>v5 50 bp 校正 UMI</th><th>226 专项片段</th><th>226 专项校正 UMI</th><th>RNA-seq 50 bp reads</th><th>常规靶向独立片段</th><th>RNA-seq 独立片段</th><th>坐标／检出范围</th><th>序列核对</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>样本</th><th>HPV 断点</th><th>人端坐标</th><th>基因</th><!-- SUPPORT_COLUMNS --><th>坐标／检出范围</th><th>序列核对</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pagination"><span id="page"></span><div><button class="plain" id="prev">上一页</button><button class="plain" id="next">下一页</button></div></div>
 </section>
 <details class="method"><summary>合并与匹配规则</summary>
-<p>靶向常规表可使用逐片段归并导出或原常规 MAIN 汇总。专项来源于 HPV16_226.all.events.tsv。同一样本、HPV 参考、染色体、两端坐标与方向一致时合并为一个靶向断点，保留各来源支持。专项 HPV 方向按引物参考正向末端记为 ref_end；人端使用专项表的 breakend side。专项同组有多个候选时，表格显示最大片段数，详情列出各候选。</p>
-<p>RNA-seq 来源为 RNAseq.all.fusion_events.breakpoint_merged.updated.tsv。两端坐标各偏移不超过 1 bp 时，仅展示得到跨断点预览支持的唯一配对。原表预览的支持档未经核对时，标记为待核对。226 专项可用实测预览参与核对，引物贡献单列。专项序列与 RNA-seq 一致时，在证据详情中标示。待核对按两侧记录分别显示。</p>
-<p><a href="Target.merged.breakpoints.tsv" download>下载合并后的靶向断点 TSV</a></p></details>
+<p>先用两边分析过的样本清单配对。样本名去掉首尾空白与开头的 Tissue 后相同即配对。仅方法 1 或仅方法 2 统计的是已配对样本中只在单侧检出的断点。未配对样本的断点单独展示。</p>
+<p id="matching-note"></p>
+<p id="legacy-download"><a href="Target.merged.breakpoints.tsv" download>下载合并后的靶向断点 TSV</a></p></details>
 </main>
+<script id="settings" type="application/json"><!-- SETTINGS --></script>
 <script id="data" type="application/json"><!-- ALL_DATA --></script>
 <script id="main-data" type="application/json"><!-- MAIN_DATA --></script><script src="app.js"></script></body></html>

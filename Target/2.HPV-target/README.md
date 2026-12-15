@@ -42,6 +42,18 @@ awk '/^\[SAMPLES\]/{n=$NF; done=0}
 
 若要把失败和仍在运行的样本分开，按本批 `[BATCH LOG]` 查看[批次进度](../../README.md#查看任务进度)。`[DONE] All listed samples are COMPLETE_PASS` 表示整个批次成功。
 
+### 运行时调整样本并发
+
+`PARALLEL_JOBS` 给出启动时的样本并发数。新版会在日志里打印 `[PARALLEL JOBS FILE]`，指向本次批次的 `parallel_jobs.txt`。将下面的路径替换成这次日志里打印的实际路径，可以把该批次调整到 32 个样本槽位：
+
+```bash
+jobs_file=/path/from/PARALLEL_JOBS_FILE
+tmp=$(mktemp "${jobs_file}.XXXXXX") &&
+  printf '%s\n' 32 > "$tmp" && mv -- "$tmp" "$jobs_file"
+```
+
+填写大于零的整数。下一个样本任务结束时，GNU Parallel 会重读文件。调低时，已开始的样本会继续跑完。此操作只调整样本并发，单样本 `THREADS_PER_SAMPLE` 和已有结果签名沿用启动时的值。`[MAX ALIGN THREADS]` 只显示启动时的配置规模。
+
 ## 单样本运行
 
 ```bash
