@@ -10,8 +10,16 @@
   <p id="right-unpaired"></p>
 </section>
 <nav class="switch comparison-tabs" id="tabs" aria-label="检出范围"></nav>
-<p style="margin-top:20px"><button type="button" class="plain" id="main-switch" aria-pressed="true">MAIN 筛选：开启</button></p><section class="cards" id="cards" aria-label="比较概况"></section>
-<p class="notice" id="main-note"></p>
+<form class="panel threshold-panel" id="thresholds" aria-labelledby="threshold-title">
+  <h2 id="threshold-title">比对筛选</h2>
+  <div class="threshold-grid" id="method-filters"></div>
+  <div class="threshold-actions">
+    <button type="submit" class="plain">应用阈值</button>
+    <button type="reset" class="plain">恢复默认</button>
+    <span id="filter-status" role="status"></span>
+  </div>
+</form>
+<section class="cards" id="cards" aria-label="比较概况"></section>
 <section class="panel records" id="records">
 <div class="record-heading"><div><h2>断点明细</h2><p>点击样本名查看各来源的支持证据。</p></div><button class="plain" id="download">导出当前明细 TSV</button></div>
 <div class="table-tools">
@@ -27,10 +35,10 @@
 <div class="pagination"><span id="page"></span><div><button class="plain" id="prev">上一页</button><button class="plain" id="next">下一页</button></div></div>
 </section>
 <details class="method"><summary>合并与匹配规则</summary>
-<p>先用两边分析过的样本清单配对。样本名去掉首尾空白与开头的 Tissue 后相同即配对。仅方法 1 或仅方法 2 统计的是已配对样本中只在单侧检出的断点。未配对样本的断点单独展示。</p>
+<p>先用两边分析过的样本清单配对。患者编号统一显示为 Patient，保留复测后缀。ControL 样本保留为未配对记录。仅方法 1 或仅方法 2 统计的是已配对样本中只在单侧检出的断点。未配对样本的断点单独展示。</p>
 <p id="matching-note"></p>
 <p id="legacy-download"><a href="Target.merged.breakpoints.tsv" download>下载合并后的靶向断点 TSV</a></p></details>
 </main>
 <script id="settings" type="application/json"><!-- SETTINGS --></script>
-<script id="data" type="application/json"><!-- ALL_DATA --></script>
-<script id="main-data" type="application/json"><!-- MAIN_DATA --></script><script src="app.js"></script></body></html>
+<script id="data" type="application/json"><!-- BROWSER_DATA --></script>
+<script src="interactive_compare.js"></script><script src="app.js"></script></body></html>

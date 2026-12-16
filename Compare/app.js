@@ -1,9 +1,9 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const settings=JSON.parse($("settings").textContent);
-const allRows=JSON.parse($("data").textContent);
-const mainRows=JSON.parse($("main-data").textContent);
-let mainOnly=true,rows=mainRows;
+const comparisonData=JSON.parse($("data").textContent);
+let rows=[];
+let activeFilters=[];
 const views={
   shared:"共同检出",left_only:"仅方法1",right_only:"仅方法2",pending:"近邻待核对",
   left_unpaired:"方法1未配对",right_unpaired:"方法2未配对",all:"全部断点"
@@ -16,16 +16,15 @@ const sequenceLabels={VERIFIED_50BP:"序列一致 · 合格证据",PREVIEW_MATCH
 const previewLabels={VERIFIED:"50 bp 合格预览",TIER_UNVERIFIED:"原表预览 · 50 bp 档待核对",UNAVAILABLE:"无合格预览"};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=n=>n==null||n===""?"—":Number(n).toLocaleString("en-US");
-const sample=r=>[...new Set(r.sample_names.filter(Boolean))].join(" / ");
+const sample=r=>r.sample;
 const pairing=settings.pairing;
 $("paired-count").textContent=`${fmt(pairing.paired.length)} 对样本 · 方法1 ${settings.methods[0]} · 方法2 ${settings.methods[1]}`;
 for(const [id,key,label] of [["left-unpaired","left_unpaired",views.left_unpaired],["right-unpaired","right_unpaired",views.right_unpaired]]){
-  const names=pairing[key].map(([,name])=>name);
+  const names=pairing[key].map(([id])=>id.replace(/^method2:/,""));
   $(id).textContent=`${label}（${fmt(names.length)} 个）${names.length?" "+names.join("、"):" 无"}`;
 }
 $("matching-note").textContent=`同一样本中先按参考、断端方向和坐标精确匹配；剩余断点的两端坐标各允许偏移 ${settings.tolerance} bp，需双方互为唯一候选并有跨断点序列支持。`;
 $("legacy-download").hidden=settings.purified;
-$("main-switch").hidden=settings.right_purified;
 $("sort").replaceChildren(
   new Option("方法2 reads","rna"),new Option("方法1 reads","v5"),
   new Option("专项支持片段","primer"),new Option("样本","sample")
@@ -41,24 +40,54 @@ const fragment=r=>primerMax(r.primer,"supporting_fragments");
 const primerUmi=r=>primerMax(r.primer,"quality_aware_corrected_umi_families");
 const number=(r,k)=>k==="primer"?fragment(r):r[k==="rna"?"seq":"v5"]?.reads[2];
 const coord=(r,i)=>[...new Set([r.target?.[i],r.rna?.[i]].filter(n=>n!=null))];
-for(const r of [...allRows,...mainRows])r.search=normalize([sample(r),r.sample,...r.genes,r.hpv,r.ref,...coord(r,0).map(n=>r.hpv+":"+n),...coord(r,1).map(n=>r.chrom+":"+n)].join(" "));
 let page=0,open=-1,shown=[];
 let buttons=[];
+const methodFilters=comparisonData.sides.map((nodes,i)=>{
+  const target=i===0||settings.right_purified;
+  const purified=i===0?settings.purified:settings.right_purified;
+  const sharing=nodes.some(node=>node.purity?.pct!=null);
+  const sharingMissing=sharing&&nodes.some(node=>node.purity?.pct==null);
+  const primerReadsMissing=nodes.some(node=>node.evidence.some(item=>item.primer&&item.reads==null));
+  const id=`method-${i+1}`;
+  const fieldset=document.createElement("fieldset");
+  fieldset.innerHTML=`
+    <legend>方法${i+1} · ${esc(settings.methods[i])}</legend>
+    <label class="main-control"><input type="checkbox" id="${id}-main" checked> MAIN 筛选</label>
+    <div class="threshold-inputs">
+      <label>最少 reads<input type="number" id="${id}-reads" min="0" step="1" value="0"></label>
+      ${target?`<label>最少校正 UMI<input type="number" id="${id}-umi" min="0" step="1" value="0"></label>`:""}
+      ${target?`<label>最大共享 UMI（%）<input type="number" id="${id}-shared" min="0" max="100" step="any"
+        placeholder="${sharing?"沿用输入":"无共享数据"}" ${sharing?"":"disabled"}></label>`:""}
+    </div>
+    <p>${target?"MAIN 要求独立片段 ≥3、校正 UMI ≥2。":"MAIN 要求独立片段 ≥3、不同序列 ≥2。"}
+      ${purified?"可调整范围以当前 Purify 输入包含的事件为限。":""}
+      ${primerReadsMissing?"旧表中缺少原始读端数的专项事件，在 reads 下限大于 0 时排除。":""}
+      ${sharingMissing?"应用共享 UMI 阈值后，缺少共享比例的记录会排除。":""}
+    </p>`;
+  $("method-filters").append(fieldset);
+  const main=$(`${id}-main`), reads=$(`${id}-reads`), umi=$(`${id}-umi`), shared=$(`${id}-shared`);
+  main.onchange=()=>{if($("thresholds").reportValidity()) setMode()};
+  return ()=>{
+    return {
+      main:main.checked,
+      reads:reads.valueAsNumber||0,
+      umi:umi?.valueAsNumber||0,
+      sharedPct:shared&&!shared.disabled&&shared.value!==""?shared.valueAsNumber:null
+    };
+  };
+});
 function setMode(){
-  rows=mainOnly?mainRows:allRows;
-  $("main-switch").setAttribute("aria-pressed",String(mainOnly));
-  $("main-switch").textContent="MAIN 筛选："+(mainOnly?"开启":"关闭");
-  $("main-note").textContent=mainOnly?
-    "两边独立筛选后重新配对（统一按独立片段数筛选）。RNA-seq 双端 50 bp：独立片段 ≥3、不同序列 ≥2。常规靶向双端 50 bp：独立片段 ≥3、质量感知校正 UMI ≥2。226 专项：仅人端至少 50 个有效精确匹配碱基、独立片段 ≥3、质量感知校正 UMI ≥2。":
-    "常规靶向和 RNA-seq 在各自输入范围内保留有 50 bp 支持的记录。226 专项保留人端达到 50 bp 的候选。";
-  if(settings.purified){
-    $("main-switch").textContent="RNA-seq MAIN 筛选："+(mainOnly?"开启":"关闭");
-    $("main-note").textContent=settings.right_purified
-      ?"方法1和方法2均使用各自 Purify 保留的断点。"
-      :mainOnly
-        ?"方法1使用 Purify 保留的断点。方法2使用双端 50 bp、独立片段 ≥3、不同序列 ≥2 的 RNA-seq 断点。"
-        :"方法1使用 Purify 保留的断点。方法2使用有双端 50 bp 支持的 RNA-seq 断点。";
+  const currentView=$("view").value||"shared";
+  activeFilters=methodFilters.map(read=>read());
+  rows=compareFilteredBreakpoints(comparisonData,pairing,activeFilters,settings.right_purified);
+  for(const r of rows){
+    r.search=normalize([sample(r),...r.sample_names,...r.genes,r.hpv,r.ref,...coord(r,0).map(n=>r.hpv+":"+n),
+      ...coord(r,1).map(n=>r.chrom+":"+n)].join(" "));
   }
+  $("filter-status").textContent=activeFilters.map((f,i)=>
+    `方法${i+1} MAIN ${f.main?"开":"关"} · reads ≥${f.reads}`+
+    (i===0||settings.right_purified?` · UMI ≥${f.umi} · 共享 UMI ${f.sharedPct==null?"沿用输入":"≤"+f.sharedPct+"%"}`:"")
+  ).join(" / ");
   for(const id of ["view","tabs","cards"])$(id).replaceChildren();
   buttons=[];
   for(const [key,label] of Object.entries(views)){
@@ -75,7 +104,7 @@ function setMode(){
       tile.innerHTML="<div>"+label+"</div><strong>"+fmt(count)+"</strong>";$("cards").append(tile);
     }
   }
-  switchView("shared");
+  switchView(currentView);
 }
 function switchView(key){
   $("view").value=key;
@@ -117,6 +146,7 @@ function details(r){
     regular(r.seq,settings.right_purified?"方法2 · v5 常规":"方法2 · RNA-seq",settings.right_purified)+
     primerDetails(r.right_primer,"方法2 · HPV16:226 专项")+
     "</div><p>断点方向 "+esc(r.sides.join(" / "))+"</p>"+
+    r.shared_pct.map((value,i)=>value==null?"":"<p>方法"+(i+1)+" 共享 UMI "+Number(value.toFixed(2))+"%</p>").join("")+
     (r.note?"<p>待核对近邻 "+esc(r.note)+"</p>":"")+"</td></tr>";
 }
 function supportCells(r){
@@ -157,7 +187,8 @@ $("rows").onclick=e=>{
 };
 $("download").onclick=()=>{
   const fields=["sample","method1_sample","method2_sample","pairing_status","classification",
-    "hpv","reference","human_chr","hpv_breakend_side","human_breakend_side","genes","coordinate_match","sequence_status","note"];
+    "hpv","reference","human_chr","hpv_breakend_side","human_breakend_side","genes","coordinate_match","sequence_status","note","method1_shared_umi_pct","method2_shared_umi_pct",
+    ...[1,2].flatMap(n=>["main","min_reads","max_shared_umi_pct","min_corrected_umi"].map(field=>"method"+n+"_"+field))];
   const sideFields=["hpv_pos","human_pos","source_class","reads_50bp","fragments_50bp","corrected_umi_50bp",
     "regular_event_ids","primer_event_ids","primer_fragments_by_event","primer_corrected_umis_by_event"];
   const side=(coords,source,regular,primer)=>[
@@ -170,15 +201,17 @@ $("download").onclick=()=>{
     [...fields,...[1,2].flatMap(n=>sideFields.map(field=>"method"+n+"_"+field))],
     ...shown.map(r=>[
       r.sample,...r.sample_names,r.pairing_status,r.kind,r.hpv,r.ref,r.chrom,...r.sides,r.genes.join(";"),
-      r.coordinate_match,r.sequence_status,r.note,
+      r.coordinate_match,r.sequence_status,r.note,...r.shared_pct,
+      ...activeFilters.flatMap((f,i)=>[Number(f.main),f.reads,f.sharedPct??"",i===0||settings.right_purified?f.umi:""]),
       ...side(r.target,r.target_source_class,r.v5,r.primer),...side(r.rna,r.right_source_class,r.seq,r.right_primer)
     ])
   ];
   const data=table.map(row=>row.map(v=>String(v??"").replace(/[\t\r\n]/g," ")).join("\t")).join("\n")+"\n";
   const link=document.createElement("a");
   link.href=URL.createObjectURL(new Blob([data],{type:"text/tab-separated-values;charset=utf-8"}));
-  link.download="Comparison."+(mainOnly?"MAIN":"50bp")+"."+$("view").value+".tsv";link.click();
+  link.download="Comparison.filtered."+$("view").value+".tsv";link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
-$("main-switch").onclick=()=>{mainOnly=!mainOnly;setMode()};
+$("thresholds").onsubmit=event=>{event.preventDefault();setMode()};
+$("thresholds").onreset=()=>setTimeout(setMode,0);
 setMode();

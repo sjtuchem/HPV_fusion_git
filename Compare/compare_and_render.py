@@ -8,6 +8,7 @@ import argparse
 import csv
 from html import escape
 import json
+import re
 import shutil
 import sys
 from collections import Counter, defaultdict
@@ -93,7 +94,25 @@ def target_source_class(has_v5: bool, has_primer: bool) -> str:
 
 def normalize_sample(name: str) -> str:
     text = (name or "").strip()
+    control = re.fullmatch(r"(?:Cell)?Control(.+)", text, re.IGNORECASE)
+    if control:
+        return "ControL" + control[1]
+    patient = re.fullmatch(
+        r"(?:Target|Tissue|Cell|Patient)*([A-Za-z]?[0-9]+(?:[-@][0-9]+)*)@?",
+        text, re.IGNORECASE,
+    )
+    if patient:
+        return "Patient" + patient[1].upper()
     return text[6:] if text.startswith("Tissue") else text
+
+
+def right_sample_key(sample: str) -> str:
+    # A control remains a separate sample even if both methods use the same label.
+    return "method2:" + sample if sample.startswith("ControL") else sample
+
+
+def right_breakpoints(groups: dict) -> dict:
+    return {(right_sample_key(key[0]), *key[1:]): rows for key, rows in groups.items()}
 
 
 def load_samples(path: Path) -> Dict[str, str]:
@@ -111,12 +130,16 @@ def load_samples(path: Path) -> Dict[str, str]:
                 (row.get(column) or "").strip() for row in reader
                 if "enabled" not in fields or (row.get("enabled") or "").strip() == "1"
             )
-        samples = {}
-        for name in names:
-            sample = normalize_sample(name)
-            if not sample or sample in samples:
-                raise ValueError(f"{path}: empty or duplicate normalized sample ID {sample!r}")
-            samples[sample] = name
+        return index_samples(names, path)
+
+
+def index_samples(names: Iterable[str], source: Path) -> Dict[str, str]:
+    samples = {}
+    for name in names:
+        sample = normalize_sample(name)
+        if not sample or sample in samples:
+            raise ValueError(f"{source}: empty or duplicate normalized sample ID {sample!r}")
+        samples[sample] = name
     return samples
 
 
@@ -135,7 +158,7 @@ def write_sample_pairing(path: Path, pairing: dict) -> None:
         writer.writerow(["sample", "method1_sample", "method2_sample", "pairing_status"])
         writer.writerows((*row, "paired") for row in pairing["paired"])
         writer.writerows((sample, name, "", "left_unpaired") for sample, name in pairing["left_unpaired"])
-        writer.writerows((sample, "", name, "right_unpaired") for sample, name in pairing["right_unpaired"])
+        writer.writerows((sample.removeprefix("method2:"), "", name, "right_unpaired") for sample, name in pairing["right_unpaired"])
     tmp.replace(path)
 
 
@@ -151,9 +174,24 @@ def breakpoint_key(row: dict) -> BreakpointKey:
     )
 
 
-def load_purified_table(path: Path):
+def load_purified_table(path: Path, primer_path: Optional[Path] = None):
+    settings_path = path.parent / "umi_purify_summary.json"
+    settings = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.is_file() else {}
+    if primer_path is None and settings.get("main_tsv"):
+        main_path = Path(settings["main_tsv"])
+        if not main_path.is_absolute() and not main_path.is_file():
+            main_path = path.parent / main_path
+        candidate = main_path.parent / "HPV16_226.all.events.tsv"
+        if candidate.is_file():
+            primer_path = candidate
+    primer_reads = {}
+    if primer_path is not None:
+        for key, rows in load_primer_table(primer_path)[0].items():
+            for row in rows:
+                primer_reads[key, row["event_id"]] = row.get("raw_read_end_support", "")
+
     regular, primer = defaultdict(list), defaultdict(list)
-    seen = set()
+    purity = {}
     with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         required = {*KEY_FIELDS, "target_source_class", "v5_reads_50bp", "primer_event_ids"}
@@ -161,12 +199,22 @@ def load_purified_table(path: Path):
         if missing:
             raise ValueError(f"{path}: missing Purify columns {', '.join(sorted(missing))}")
         for row in reader:
-            if row.get("purify_status", "PASS") != "PASS":
-                continue
             key = breakpoint_key(row)
-            if key in seen:
+            if key in purity:
                 raise ValueError(f"{path}: duplicate purified breakpoint {key}")
-            seen.add(key)
+            shared = opt_int(row, "shared_umi_count")
+            total = opt_int(row, "total_umi_count")
+            pct = row.get("shared_umi_pct")
+            purity[key] = {
+                "pass": row.get("purify_status", "PASS") == "PASS",
+                "pct": (
+                    float(pct) if pct not in (None, "", ".")
+                    else round(100 * shared / total, 2) if total and shared is not None else None
+                ),
+                "exclusive_ok": (
+                    not shared or (opt_int(row, "exclusive_umi_count") or 0) >= settings.get("min_exclusive_umi", 0)
+                ),
+            }
             source = row["target_source_class"]
             if source in ("v5_only", "v5_and_primer"):
                 regular[key].append({
@@ -190,8 +238,9 @@ def load_purified_table(path: Path):
                 for event in filter(None, event_ids):
                     seq = dict(zip(PREVIEW, previews.get(event, "").split("|")))
                     primer[key].append({
-                        **row,
+                        "genes": row.get("genes", ""),
                         "event_id": event,
+                        "raw_read_end_support": primer_reads.get((key, event), ""),
                         "target_type": row["hpv"],
                         "supporting_fragments": fragments.get(event, ""),
                         "quality_aware_corrected_umi_families": umis.get(event, ""),
@@ -199,7 +248,7 @@ def load_purified_table(path: Path):
                     })
             if key not in regular and key not in primer:
                 raise ValueError(f"{path}: no recognized source evidence for {key}")
-    return dict(regular), dict(primer)
+    return dict(regular), dict(primer), purity
 
 
 def extract_preview(row: dict) -> Optional[PreviewTuple]:
@@ -394,6 +443,23 @@ def collect_hpv_ref_lengths(
     return lengths
 
 
+def coordinate_neighbors(left_keys, right_keys, hpv_lengths, tolerance):
+    right_by_bucket: Dict[Tuple[str, ...], List[BreakpointKey]] = defaultdict(list)
+    for rk in right_keys:
+        right_by_bucket[rk[:5]].append(rk)
+
+    near_neighbors_l: Dict[BreakpointKey, List[BreakpointKey]] = defaultdict(list)
+    near_neighbors_r: Dict[BreakpointKey, List[BreakpointKey]] = defaultdict(list)
+    for lk in left_keys:
+        ref_len = hpv_lengths.get(lk[1])
+        for rk in right_by_bucket.get(lk[:5], ()):
+            if circular_distance(lk[5], rk[5], ref_len) <= tolerance and abs(lk[6] - rk[6]) <= tolerance:
+                near_neighbors_l[lk].append(rk)
+                near_neighbors_r[rk].append(lk)
+
+    return near_neighbors_l, near_neighbors_r
+
+
 def pair_breakpoints(
     target_v5: Dict[BreakpointKey, List[dict]],
     target_primer: Dict[BreakpointKey, List[dict]],
@@ -425,19 +491,7 @@ def pair_breakpoints(
     rem_left = sorted(left_keys - matched_left)
     rem_right = sorted(right_keys - matched_right)
 
-    # Index remaining right keys by (sample, hpv_ref, hpv_side, chr, human_side)
-    right_by_bucket: Dict[Tuple[str, ...], List[BreakpointKey]] = defaultdict(list)
-    for rk in rem_right:
-        right_by_bucket[rk[:5]].append(rk)
-
-    near_neighbors_l: Dict[BreakpointKey, List[BreakpointKey]] = defaultdict(list)
-    near_neighbors_r: Dict[BreakpointKey, List[BreakpointKey]] = defaultdict(list)
-    for lk in rem_left:
-        ref_len = hpv_lengths.get(lk[1])
-        for rk in right_by_bucket.get(lk[:5], ()):
-            if circular_distance(lk[5], rk[5], ref_len) <= tolerance and abs(lk[6] - rk[6]) <= tolerance:
-                near_neighbors_l[lk].append(rk)
-                near_neighbors_r[rk].append(lk)
+    near_neighbors_l, near_neighbors_r = coordinate_neighbors(rem_left, rem_right, hpv_lengths, tolerance)
 
     paired_near_l: Set[BreakpointKey] = set()
     paired_near_r: Set[BreakpointKey] = set()
@@ -530,7 +584,7 @@ def build_records(
         records.append({
             "kind": kind,
             "target_source_class": target_source_class(bool(v5_rows), bool(sp_rows)),
-            "sample": k[0],
+            "sample": k[0].removeprefix("method2:"),
             "sample_names": names[k[0]],
             "pairing_status": status,
             "hpv": "/".join(sorted(types)) or k[1],
@@ -640,7 +694,7 @@ def write_comparison_tsv(path: Path, records: Sequence[dict]) -> None:
         for r in records:
             v5, seq, sp = r["v5"], r["seq"], r["primer"]
             writer.writerow([
-                "Tissue" + r["sample"], r["kind"], r["target_source_class"], r["hpv"], r["ref"], r["chrom"],
+                r["sample"], r["kind"], r["target_source_class"], r["hpv"], r["ref"], r["chrom"],
                 r["sides"][0], r["sides"][1],
                 r["target"][0] if r["target"] else "", r["target"][1] if r["target"] else "",
                 r["rna"][0] if r["rna"] else "", r["rna"][1] if r["rna"] else "",
@@ -668,7 +722,10 @@ def parse_args() -> argparse.Namespace:
     right = p.add_mutually_exclusive_group(required=True)
     right.add_argument("--rna", type=Path, help="Method 2 RNA-seq 50 bp TSV")
     right.add_argument("--right-purified", type=Path, help="Method 2 Target.MAIN.purified.tsv or report export")
+    p.add_argument("--purified-primer", type=Path, help="Optional HPV16:226 raw read counts for method 1")
+    p.add_argument("--right-purified-primer", type=Path, help="Optional HPV16:226 raw read counts for method 2")
     p.add_argument("--method1-samples", type=Path, help="Method 1 sample TSV (default: samples.analyzed.tsv next to input)")
+    p.add_argument("--rna-result-dir", type=Path, help="Per-sample RNA-seq results for sample discovery")
     p.add_argument("--method2-samples", type=Path, help="Method 2 sample TSV (default: samples.analyzed.tsv next to input)")
     p.add_argument("--method1-label")
     p.add_argument("--method2-label")
@@ -684,10 +741,82 @@ def parse_args() -> argparse.Namespace:
         p.error("A purified input already includes its retained primer events")
     if args.right_purified and not args.purified:
         p.error("--right-purified requires --purified")
+    if (args.purified_primer and not args.purified) or (args.right_purified_primer and not args.right_purified):
+        p.error("Purify primer read counts require a corresponding Purify input")
     return args
 
 
-def render_report(out: Path, all_records: list, main_records: list, settings: dict) -> None:
+def target_main(row: dict) -> bool:
+    return support_count_50bp(row) >= 3 and corrected_umi_50bp(row) >= 2
+
+
+def primer_main(row: dict) -> bool:
+    return as_int(row, "supporting_fragments") >= 3 and as_int(row, "quality_aware_corrected_umi_families") >= 2
+
+
+def rna_main(row: dict) -> bool:
+    return support_count_50bp(row) >= 3 and as_int(row, "unique_sequences_50bp") >= 2
+
+
+def browser_side(regular, primer, purity, is_target):
+    nodes = []
+    for key in sorted(regular.keys() | primer.keys()):
+        evidence = []
+        for row in regular.get(key, ()):
+            evidence.append({
+                "data": summarize_regular([row], include_umi=is_target),
+                "reads": opt_int(row, "raw_reads_50bp"),
+                "umi": corrected_umi_50bp(row) if is_target else None,
+                "support": support_count_50bp(row),
+                "main": target_main(row) if is_target else rna_main(row),
+                "preview": extract_preview(row),
+                "verified": preview_status(row) == "VERIFIED",
+                "hpv": row.get("hpv_type", ""),
+                "genes": row.get("genes", "") or "",
+            })
+        for row in primer.get(key, ()):
+            preview = extract_preview(row)
+            evidence.append({
+                "primer": True,
+                "data": {field: row.get(field, "") for field in PRIMER_FIELDS},
+                "reads": opt_int(row, "raw_read_end_support"),
+                "umi": opt_int(row, "quality_aware_corrected_umi_families"),
+                "main": primer_main(row),
+                "preview": preview,
+                "verified": bool(preview),
+                "hpv": row.get("target_type") or "HPV16",
+                "genes": row.get("genes", "") or "",
+            })
+        nodes.append({"key": key, "evidence": evidence, "purity": purity.get(key)})
+    return nodes
+
+
+def browser_comparison(left, left_primer, right, right_primer, tolerance, *, left_purity=None, right_purity=None):
+    sides = [
+        browser_side(left, left_primer, left_purity or {}, True),
+        browser_side(right, right_primer, right_purity or {}, right_purity is not None),
+    ]
+    indexes = [{node["key"]: i for i, node in enumerate(side)} for side in sides]
+    lengths = collect_hpv_ref_lengths(left, right)
+    neighbors, _ = coordinate_neighbors(indexes[0], indexes[1], lengths, tolerance)
+    edges = []
+    for left_key, left_index in indexes[0].items():
+        candidates = set(neighbors.get(left_key, []))
+        if left_key in indexes[1]:
+            candidates.add(left_key)
+        for right_key in sorted(candidates):
+            right_index = indexes[1][right_key]
+            matches = [
+                (i, j)
+                for i, a in enumerate(sides[0][left_index]["evidence"]) if a["preview"]
+                for j, b in enumerate(sides[1][right_index]["evidence"]) if b["preview"]
+                and previews_match(a["preview"], b["preview"], tolerance)
+            ]
+            edges.append((left_index, right_index, left_key == right_key, matches))
+    return {"sides": sides, "edges": edges}
+
+
+def render_report(out: Path, browser_data: dict, settings: dict) -> None:
     template = (HERE / "index.template.html").read_text(encoding="utf-8")
     report = template.replace("<!-- TARGET_SCOPE -->", escape(settings["scope"]))
     if settings["purified"]:
@@ -700,14 +829,14 @@ def render_report(out: Path, all_records: list, main_records: list, settings: di
         columns = ["v5 50 bp reads", "v5 50 bp 校正 UMI", "226 专项片段", "226 专项校正 UMI",
                    "RNA-seq 50 bp reads", "常规靶向独立片段", "RNA-seq 独立片段"]
     report = report.replace("<!-- SUPPORT_COLUMNS -->", "".join(f"<th>{column}</th>" for column in columns))
-    for token, data in (("ALL_DATA", all_records), ("MAIN_DATA", main_records), ("SETTINGS", settings)):
+    for token, data in (("BROWSER_DATA", browser_data), ("SETTINGS", settings)):
         payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
         report = report.replace(f"<!-- {token} -->", payload)
     tmp = out / "index.html.tmp"
     tmp.write_text(report, encoding="utf-8")
     tmp.replace(out / "index.html")
     if out.resolve() != HERE:
-        for asset in ("app.js", "style.css"):
+        for asset in ("app.js", "interactive_compare.js", "style.css"):
             shutil.copyfile(HERE / asset, out / asset)
 
 
@@ -718,14 +847,37 @@ def write_summary(out: Path, summary: dict) -> None:
 
 
 def paired_samples(args) -> dict:
-    manifests = (
-        args.method1_samples or (args.purified or args.target).parent / "samples.analyzed.tsv",
-        args.method2_samples or (args.right_purified or args.rna).parent / "samples.analyzed.tsv",
-    )
-    for index, path in enumerate(manifests, 1):
-        if not path.is_file():
-            raise ValueError(f"Method {index} sample TSV missing: {path}. Supply --method{index}-samples, including samples with zero events.")
-    return sample_pairing(*(load_samples(path) for path in manifests))
+    samples = []
+    for index, (manifest, purified, input_path) in enumerate((
+        (args.method1_samples, args.purified, args.purified or args.target),
+        (args.method2_samples, args.right_purified, args.right_purified or args.rna),
+    ), 1):
+        path = manifest or input_path.parent / "samples.analyzed.tsv"
+        if path.is_file():
+            samples.append(load_samples(path))
+            continue
+        if manifest is None:
+            root = None
+            artifact = "fusion_events.final.tsv" if purified else "fusion_events.breakpoint_merged.tsv"
+            if purified:
+                summary = purified.parent / "umi_purify_summary.json"
+                if summary.is_file():
+                    result_dir = json.loads(summary.read_text(encoding="utf-8")).get("target_result_dir")
+                    if result_dir:
+                        root = Path(result_dir)
+            elif index == 2:
+                root = args.rna_result_dir or input_path.parent.parent / "1.HPV-RNAseq"
+            if root and root.is_dir():
+                names = sorted(
+                    sample.name for sample in root.iterdir()
+                    if (sample / "final" / f"{sample.name}.{artifact}").is_file()
+                )
+                if names:
+                    print(f"[SAMPLES] Method {index}: {len(names)} samples from {root}")
+                    samples.append(index_samples(names, root))
+                    continue
+        raise ValueError(f"Method {index} sample TSV missing: {path}. Supply --method{index}-samples, including samples with zero events.")
+    return sample_pairing(samples[0], {right_sample_key(key): name for key, name in samples[1].items()})
 
 
 def validate_sample_coverage(pairing: dict, left: tuple, right: tuple) -> None:
@@ -738,7 +890,7 @@ def validate_sample_coverage(pairing: dict, left: tuple, right: tuple) -> None:
 
 
 def rna_main_groups(rna):
-    return filter_groups(rna, lambda r: support_count_50bp(r) >= 3 and as_int(r, "unique_sequences_50bp") >= 2)
+    return filter_groups(rna, rna_main)
 
 
 def write_method_comparison(path: Path, records: Sequence[dict]) -> None:
@@ -773,23 +925,41 @@ def write_method_comparison(path: Path, records: Sequence[dict]) -> None:
 
 
 def compare_purified(args, pairing: dict, settings: dict) -> int:
-    left, left_primer = load_purified_table(args.purified)
+    left, left_primer, left_purity = load_purified_table(args.purified, args.purified_primer)
     if args.right_purified:
-        right, right_primer = load_purified_table(args.right_purified)
+        right, right_primer, right_purity = load_purified_table(args.right_purified, args.right_purified_primer)
     else:
-        right, right_primer = load_regular_table(args.rna), {}
+        right, right_primer, right_purity = load_regular_table(args.rna), {}, None
+    right, right_primer = right_breakpoints(right), right_breakpoints(right_primer)
+    if right_purity is not None:
+        right_purity = right_breakpoints(right_purity)
     validate_sample_coverage(pairing, (left, left_primer), (right, right_primer))
+    interactive = browser_comparison(
+        left, left_primer, right, right_primer, args.tolerance,
+        left_purity=left_purity, right_purity=right_purity,
+    )
 
-    def compare(right_groups):
+    def passed(groups, purity):
+        return {key: rows for key, rows in groups.items() if purity[key]["pass"]}
+
+    left, left_primer = passed(left, left_purity), passed(left_primer, left_purity)
+    if right_purity is not None:
+        right, right_primer = passed(right, right_purity), passed(right_primer, right_purity)
+
+    def compare(right_groups, main_only):
         return build_records(
-            left, left_primer, right_groups, args.tolerance, pairing=pairing,
-            right_primer=right_primer, right_is_purified=bool(args.right_purified),
+            filter_groups(left, target_main) if main_only else left,
+            filter_groups(left_primer, primer_main) if main_only else left_primer,
+            filter_groups(right_groups, target_main if args.right_purified else rna_main) if main_only else right_groups,
+            args.tolerance, pairing=pairing,
+            right_primer=filter_groups(right_primer, primer_main) if main_only else right_primer,
+            right_is_purified=bool(args.right_purified),
         )
 
     args.out.mkdir(parents=True, exist_ok=True)
     write_sample_pairing(args.out / "Comparison.sample_pairing.tsv", pairing)
-    full_records = [] if args.right_purified else compare(right)
-    main_records = compare(right if args.right_purified else rna_main_groups(right))
+    full_records = [] if args.right_purified else compare(right, False)
+    main_records = compare(right, True)
     write_method_comparison(args.out / "Comparison.MAIN.tsv", main_records)
     summary = {
         "methods": settings["methods"],
@@ -809,7 +979,7 @@ def compare_purified(args, pairing: dict, settings: dict) -> int:
             ):
                 summary[key][new] = summary[key].pop(old)
     write_summary(args.out, summary)
-    render_report(args.out, full_records, main_records, settings)
+    render_report(args.out, interactive, settings)
     print("[MAIN]", summary["main"]["counts"])
     return 0
 
@@ -842,7 +1012,7 @@ def main() -> int:
         load_primer_table(args.primer, args.primer_summary, min_human_exact=50)
         if args.primer else ({}, [])
     )
-    rna = load_regular_table(args.rna, min_bp=50)
+    rna = right_breakpoints(load_regular_table(args.rna, min_bp=50))
     validate_sample_coverage(pairing, (target_v5, target_primer), (rna,))
     args.out.mkdir(parents=True, exist_ok=True)
     write_sample_pairing(args.out / "Comparison.sample_pairing.tsv", pairing)
@@ -851,20 +1021,15 @@ def main() -> int:
     full_v5_records = build_records(target_v5, {}, rna, tolerance=args.tolerance, pairing=pairing)
     full_primer_records = build_records({}, target_primer, rna, tolerance=args.tolerance, pairing=pairing)
 
-    main_v5 = filter_groups(
-        target_v5,
-        lambda r: support_count_50bp(r) >= 3 and corrected_umi_50bp(r) >= 2,
-    )
-    main_primer = filter_groups(
-        target_primer,
-        lambda r: as_int(r, "supporting_fragments") >= 3 and as_int(r, "quality_aware_corrected_umi_families") >= 2,
-    )
+    main_v5 = filter_groups(target_v5, target_main)
+    main_primer = filter_groups(target_primer, primer_main)
     main_rna = rna_main_groups(rna)
     main_records = build_records(main_v5, main_primer, main_rna, tolerance=args.tolerance, pairing=pairing)
     main_v5_records = build_records(main_v5, {}, main_rna, tolerance=args.tolerance, pairing=pairing)
     main_primer_records = build_records({}, main_primer, main_rna, tolerance=args.tolerance, pairing=pairing)
 
-    render_report(args.out, full_records, main_records, settings)
+    interactive = browser_comparison(target_v5, target_primer, rna, {}, args.tolerance)
+    render_report(args.out, interactive, settings)
 
     write_target_merged(args.out / "Target.merged.breakpoints.tsv", target_v5, target_primer)
     write_comparison_tsv(args.out / "Comparison.50bp.tsv", full_records)
