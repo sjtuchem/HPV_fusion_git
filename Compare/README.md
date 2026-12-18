@@ -1,5 +1,13 @@
 # Compare 融合断点比对
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Compare · 跨平台比较 | 无 | 逐步串行 |
+
+当前入口未提供样本并发或每样本线程参数。设置 `PARALLEL_JOBS` 不会改变本阶段的执行方式。
+
 Compare 读取两种方法的结果 TSV 和完整样本清单，先按样本配对，再在每对样本内比对断点。
 
 ## 运行方式
@@ -23,6 +31,33 @@ METHOD1_LABEL="Target Cell" METHOD2_LABEL="Target Tissue" \
 OUT_DIR=Compare/result/purify_a_vs_b \
 bash Compare/00_run_compare.sh
 ```
+
+TARGET_PURIFY_DIR=/data2/huangqh/HPV_fusion_cell/Target/result/4.Purify_UMI \
+METHOD2_PURIFY_DIR=/data2/huangqh/HPV_fusion_from_git/Target/result/4.Purify_UMI \
+METHOD1_LABEL="Target Cell" METHOD2_LABEL="Target Tissue" \
+OUT_DIR=Compare/result/purify_cell_vs_tissue_261218 \
+bash Compare/00_run_compare.sh
+
+cd /data2/huangqh/HPV_fusion_cell
+
+TARGET_PURIFY_DIR=/data2/huangqh/HPV_fusion_cell/Target/result/4.Purify_UMI \
+RNA_ANALYSIS_DIR=/data2/huangqh/HPV_fusion_from_git/RNAseq/result/2.Analysis \
+RNA_RESULT_DIR=/data2/huangqh/HPV_fusion_from_git/RNAseq/result/1.HPV-RNAseq \
+METHOD1_LABEL="Target cell" \
+METHOD2_LABEL="RNAseq" \
+OUT_DIR=Compare/result/purify_cell_vs_RNAseq_261218 \
+bash Compare/00_run_compare.sh
+
+
+cd /data2/huangqh/HPV_fusion_cell
+
+TARGET_PURIFY_DIR=/data2/huangqh/HPV_fusion_from_git/Target/result/4.Purify_UMI \
+RNA_ANALYSIS_DIR=/data2/huangqh/HPV_fusion_from_git/RNAseq/result/2.Analysis \
+RNA_RESULT_DIR=/data2/huangqh/HPV_fusion_from_git/RNAseq/result/1.HPV-RNAseq \
+METHOD1_LABEL="Target Cell" \
+METHOD2_LABEL="RNAseq" \
+OUT_DIR=Compare/result/purify_Tissue_vs_RNAseq_261218 \
+bash Compare/00_run_compare.sh
 
 两个目录各自优先读取本组的 `Target.MAIN.umi_contamination.tsv`，也可用 `TARGET_PURIFIED_TSV` 和 `METHOD2_PURIFIED_TSV` 分别指定文件。网页默认沿用各组的 Purify 状态，两个「最大共享 UMI（%）」输入分别作用于各组的审计结果。
 

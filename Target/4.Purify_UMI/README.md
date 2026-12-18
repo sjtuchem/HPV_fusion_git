@@ -1,5 +1,17 @@
 # Target/4.Purify_UMI — MAIN 事件跨样本 UMI 污染核查与再筛选
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/4.Purify_UMI · UMI 提取（可选） | `PURIFY_UMI_WORKERS=16` | 最多 16 个工作进程 |
+
+在项目根目录运行下例可临时调整本次任务。
+
+~~~bash
+PURIFY_UMI_WORKERS=8 bash Target/4.Purify_UMI/00_run_purify_umi.sh
+~~~
+
 在 `Target/3.Analysis` 生成 `Target.MAIN.tsv` 之后运行本模块，逐一核查同一融合断点在多个样本间是否存在 UMI 共享/交叉污染（同时覆盖常规 v5 和 HPV16:226 引物专项的质量感知校正 UMI），并生成交互式离线网页报告供动态调节共享比例阈值进行再筛选。
 
 ## 快速运行

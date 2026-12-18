@@ -1,5 +1,13 @@
 # Target/0.Prepare — 靶向库原始路径自动扫描与配对
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/0.Prepare · 目录扫描 | 无 | 单进程 |
+
+当前入口未提供样本并发或每样本线程参数。设置 `PARALLEL_JOBS` 不会改变本阶段的执行方式。
+
 使用 `01_scan_samples.sh` 直接扫描靶向原始目录中的 A/B 管子目录、`*_R1.fastq.gz` / `*_R2.fastq.gz` 与 `.md5` 文件（**不依赖 `.xlsx`**），将配对结果写入 [Target/1.OTR/samples.tsv](../1.OTR/samples.tsv)（同时生成 `.audit.tsv` 审阅表，异常/缺管/复测重复样本以 `#` 注释保留在表尾）。
 
 ## 用法示例

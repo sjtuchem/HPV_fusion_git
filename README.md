@@ -12,6 +12,39 @@
 
 ---
 
+
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/0.Prepare · 目录扫描 | 无 | 单进程 |
+| Target/1.OTR · PEAR | `PARALLEL_JOBS=5` `THREADS=20` | 5 × 20 = 100 线程 |
+| Target/1.OTR · fastp | 同 PEAR | 5 × 16 = 80 线程 |
+| Target/1.OTR · OTR 统计 | `OTR_COUNT_WORKERS=4` | 最多 4 个工作进程 |
+| Target/2.HPV-target · 比对 | `PARALLEL_JOBS=8` `THREADS_PER_SAMPLE=2` | 8 × 2 = 16 比对线程 |
+| Target/3.Analysis · 断点汇总 | `TARGET_ANALYSIS_WORKERS=24` | 最多 24 个工作进程 |
+| Target/4.Purify_UMI · UMI 提取（可选） | `PURIFY_UMI_WORKERS=16` | 最多 16 个工作进程 |
+| RNAseq/0.Prepare · 目录扫描 | 无 | 单进程 |
+| RNAseq/0.Prepare · 批量 PEAR | `PARALLEL_JOBS=2` `THREADS=16` | 2 × 16 = 32 线程 |
+| RNAseq/1.HPV-RNAseq · 比对 | `PARALLEL_JOBS=8` `THREADS_PER_SAMPLE=2` | 8 × 2 = 16 比对线程 |
+| RNAseq/2.Analysis · 汇总与报告 | 无 | 逐步串行 |
+| Compare · 跨平台比较 | 无 | 逐步串行 |
+
+按批处理入口计算，`PARALLEL_JOBS` 控制同时处理的样本数，`THREADS` 或 `THREADS_PER_SAMPLE` 控制每个样本的工具线程数。两者相乘可估算满载线程数。实际占用还取决于待处理样本数、辅助线程和磁盘读写。顺序执行时按最忙的阶段估算 CPU 需求。
+
+OTR 的 PEAR 和 fastp 共用样本槽位。脚本给 fastp 的每样本线程数为 `min(THREADS, 16)`。统计阶段单独读取环境变量 `OTR_COUNT_WORKERS`。
+
+临时调整时，在项目根目录运行对应的一行。以下示例会启动任务，参数只对该次命令生效。长期调整可修改阶段目录 `config.sh` 中已有变量的默认值。跨阶段共用的 `PARALLEL_JOBS` 建议逐条设置，避免全局导出影响其他阶段。
+
+~~~bash
+PARALLEL_JOBS=2 THREADS=8 OTR_COUNT_WORKERS=2 bash Target/1.OTR/00_run_all.sh
+PARALLEL_JOBS=4 THREADS_PER_SAMPLE=4 bash Target/2.HPV-target/00_run_batch.sh
+TARGET_ANALYSIS_WORKERS=8 bash Target/3.Analysis/00_run_analysis.sh
+PURIFY_UMI_WORKERS=8 bash Target/4.Purify_UMI/00_run_purify_umi.sh
+PARALLEL_JOBS=2 THREADS=8 bash RNAseq/0.Prepare/00_run_step1_batch.sh
+PARALLEL_JOBS=4 THREADS_PER_SAMPLE=4 bash RNAseq/1.HPV-RNAseq/00_run_batch.sh
+~~~
+
 ## 环境准备
 
 ```bash
@@ -54,19 +87,18 @@ cd ../3.Analysis
 bash 00_run_analysis.sh
 ```
 
-> **注意**：第 2 → 3 → 4 步必须**等上一步跑完再启动下一步**（带 `&` 放入后台后不能同时回车往下贴）。如果不想守着等，可以在第 1 步扫描并核对好 `Target/1.OTR/config.sh` 里的 `RAW_DIR` 后，在仓库根目录用一条后台命令顺序串联第 2 → 3 → 4 步（任何一步失败会自动中止）fastp 单进程上限就是 16 线程：
->（fastp 单进程上限就是 16 线程，按空闲内存定 PARALLEL_JOBS（大约 可用内存GB ÷ 35），把单样本 THREADS_PER_SAMPLE调大）
-> ```bash
+先确认 RAW_DIR，再按顺序运行。以下后台示例手动改为两阶段各 64 个工具线程，汇总沿用默认配置。任一阶段失败时停止。
 
+~~~bash
 nohup bash -c '
   set -euo pipefail
   export LC_ALL=C
-  PARALLEL_JOBS=4 THREADS=16 bash Target/1.OTR/00_run_all.sh
-  PARALLEL_JOBS=8 THREADS_PER_SAMPLE=8 bash Target/2.HPV-target/00_run_batch.sh
+  PARALLEL_JOBS=12 THREADS=4 bash Target/1.OTR/00_run_all.sh
+  PARALLEL_JOBS=12 THREADS_PER_SAMPLE=4 bash Target/2.HPV-target/00_run_batch.sh
   bash Target/3.Analysis/00_run_analysis.sh
 ' > target_all.nohup.log 2>&1 &
 
-> ```
+~~~
 看进度
 tail -f target_all.nohup.log 
 ---
@@ -98,8 +130,9 @@ bash 00_run_analysis.sh
 ```
 
 > **注意**：同样必须**等上一步跑完再启动下一步**。如果在第 1 步扫描并核对好 `RNAseq/0.Prepare/config.sh` 后想一次性后台串联第 2 → 3 → 4 步，可在仓库根目录执行：
->
-> ```bash
+以下示例将预处理和比对分别设为 64 个工具线程。
+
+~~~bash
 
 nohup bash -c '
   set -euo pipefail
@@ -109,7 +142,7 @@ nohup bash -c '
   bash RNAseq/2.Analysis/00_run_analysis.sh
 ' > rnaseq_all.nohup.log 2>&1 &
 
-> ```
+~~~
 看进度
 tail -f rnaseq_all.nohup.log
 ---

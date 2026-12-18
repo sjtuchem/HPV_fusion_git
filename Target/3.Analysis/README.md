@@ -1,5 +1,19 @@
 # Target/3.Analysis — 纯靶向融合汇总与网页报告
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/3.Analysis · 断点汇总 | `TARGET_ANALYSIS_WORKERS=24` | 最多 24 个工作进程 |
+
+工作进程数取配置值和样本数中的较小值。当前 `config.sh` 默认设为 24。若旧配置缺少该变量，当前启动脚本回退到 4。后续汇总和报告依次执行。
+
+在项目根目录运行下例可临时调整本次任务。
+
+~~~bash
+TARGET_ANALYSIS_WORKERS=8 bash Target/3.Analysis/00_run_analysis.sh
+~~~
+
 汇总 `Target/2.HPV-target` 的常规 v5 断点与 HPV16:226 专项候选，生成纯靶向 TSV 与交互式 `index.html`（完全独立，不依赖 RNA-seq）。
 
 ## 运行方式
@@ -11,7 +25,7 @@ bash Target/3.Analysis/00_run_analysis.sh
 
 ## 查看任务进度
 
-第 1 步默认按样本开 4 个进程，可用 `TARGET_ANALYSIS_WORKERS=16 bash Target/3.Analysis/00_run_analysis.sh` 在启动前调整。日志中的 `[ANALYSIS WORKERS] ... for N samples` 给出样本总数。每条 `样本名 数字` 记录代表一个样本已写入汇总，数字为该样本的断点条数。可从项目根目录查看：
+第 1 步默认按样本最多开 24 个工作进程，可用 `TARGET_ANALYSIS_WORKERS=16 bash Target/3.Analysis/00_run_analysis.sh` 在启动前调整。日志中的 `[ANALYSIS WORKERS] ... for N samples` 给出样本总数。每条 `样本名 数字` 记录代表一个样本已写入汇总，数字为该样本的断点条数。可从项目根目录查看：
 
 ```bash
 log=$(ls -t Target/result/3.Analysis/run_target_analysis_*.log | head -n 1)

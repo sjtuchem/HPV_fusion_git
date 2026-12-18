@@ -1,5 +1,23 @@
 # RNAseq — 无 UMI RNA-seq HPV 融合分析独立套件
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| RNAseq/0.Prepare · 目录扫描 | 无 | 单进程 |
+| RNAseq/0.Prepare · 批量 PEAR | `PARALLEL_JOBS=2` `THREADS=16` | 2 × 16 = 32 线程 |
+| RNAseq/1.HPV-RNAseq · 比对 | `PARALLEL_JOBS=8` `THREADS_PER_SAMPLE=2` | 8 × 2 = 16 比对线程 |
+| RNAseq/2.Analysis · 汇总与报告 | 无 | 逐步串行 |
+
+按批处理入口计算，`PARALLEL_JOBS` 控制同时处理的样本数，`THREADS` 或 `THREADS_PER_SAMPLE` 控制每个样本的工具线程数。两者相乘可估算满载线程数。实际占用还取决于待处理样本数、辅助线程和磁盘读写。顺序执行时按最忙的阶段估算 CPU 需求。
+
+临时调整时，在项目根目录运行对应的一行。以下示例会启动任务，参数只对该次命令生效。长期调整可修改阶段目录 `config.sh` 中已有变量的默认值。跨阶段共用的 `PARALLEL_JOBS` 建议逐条设置，避免全局导出影响其他阶段。
+
+~~~bash
+PARALLEL_JOBS=2 THREADS=8 bash RNAseq/0.Prepare/00_run_step1_batch.sh
+PARALLEL_JOBS=4 THREADS_PER_SAMPLE=4 bash RNAseq/1.HPV-RNAseq/00_run_batch.sh
+~~~
+
 完全独立的 RNA-seq 融合分析流程（不依赖、不引用 `Target/` 中的任何代码），各阶段默认把运行产物输出到 `RNAseq/result/`。
 
 | 目录 | 作用 | 默认结果目录 |

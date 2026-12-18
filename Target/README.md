@@ -1,5 +1,32 @@
 # Target — 靶向建库 UMI HPV 融合分析独立套件
 
+Cell 项目的两批历史结果完成一次性合并后，继续使用下方标准入口。保留 `Target/2.HPV-target/00_run_one_logged.sh` 中的旧批次兼容设置，常规比对使用 `THREADS_PER_SAMPLE=4` 和默认 `VERIFY_RAW_MD5=auto`。若要更新 Compare，完成 3.Analysis 后还需运行 4.Purify_UMI。
+
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/0.Prepare · 目录扫描 | 无 | 单进程 |
+| Target/1.OTR · PEAR | `PARALLEL_JOBS=5` `THREADS=20` | 5 × 20 = 100 线程 |
+| Target/1.OTR · fastp | 同 PEAR | 5 × 16 = 80 线程 |
+| Target/1.OTR · OTR 统计 | `OTR_COUNT_WORKERS=4` | 最多 4 个工作进程 |
+| Target/2.HPV-target · 比对 | `PARALLEL_JOBS=8` `THREADS_PER_SAMPLE=2` | 8 × 2 = 16 比对线程 |
+| Target/3.Analysis · 断点汇总 | `TARGET_ANALYSIS_WORKERS=24` | 最多 24 个工作进程 |
+| Target/4.Purify_UMI · UMI 提取（可选） | `PURIFY_UMI_WORKERS=16` | 最多 16 个工作进程 |
+
+按批处理入口计算，`PARALLEL_JOBS` 控制同时处理的样本数，`THREADS` 或 `THREADS_PER_SAMPLE` 控制每个样本的工具线程数。两者相乘可估算满载线程数。实际占用还取决于待处理样本数、辅助线程和磁盘读写。顺序执行时按最忙的阶段估算 CPU 需求。
+
+OTR 的 PEAR 和 fastp 共用样本槽位。脚本给 fastp 的每样本线程数为 `min(THREADS, 16)`。统计阶段单独读取环境变量 `OTR_COUNT_WORKERS`。
+
+临时调整时，在项目根目录运行对应的一行。以下示例会启动任务，参数只对该次命令生效。长期调整可修改阶段目录 `config.sh` 中已有变量的默认值。跨阶段共用的 `PARALLEL_JOBS` 建议逐条设置，避免全局导出影响其他阶段。
+
+~~~bash
+PARALLEL_JOBS=2 THREADS=8 OTR_COUNT_WORKERS=2 bash Target/1.OTR/00_run_all.sh
+PARALLEL_JOBS=4 THREADS_PER_SAMPLE=4 bash Target/2.HPV-target/00_run_batch.sh
+TARGET_ANALYSIS_WORKERS=8 bash Target/3.Analysis/00_run_analysis.sh
+PURIFY_UMI_WORKERS=8 bash Target/4.Purify_UMI/00_run_purify_umi.sh
+~~~
+
 完全独立的靶向建库分析流程（不依赖、不引用 `RNAseq/` 中的任何代码），各阶段默认把运行产物输出到 `Target/result/`。
 
 | 目录 | 作用 | 默认结果目录 |

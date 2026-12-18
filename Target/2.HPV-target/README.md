@@ -1,5 +1,19 @@
 # hpv-target
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| Target/2.HPV-target · 比对 | `PARALLEL_JOBS=8` `THREADS_PER_SAMPLE=2` | 8 × 2 = 16 比对线程 |
+
+按批处理入口计算，`PARALLEL_JOBS` 控制同时处理的样本数，`THREADS` 或 `THREADS_PER_SAMPLE` 控制每个样本的工具线程数。两者相乘可估算满载线程数。实际占用还取决于待处理样本数、辅助线程和磁盘读写。顺序执行时按最忙的阶段估算 CPU 需求。
+
+在项目根目录运行下例可临时调整本次任务。
+
+~~~bash
+PARALLEL_JOBS=4 THREADS_PER_SAMPLE=4 bash Target/2.HPV-target/00_run_batch.sh
+~~~
+
 独立的靶向 UMI 融合分析包。每个样本先运行 v5 的常规融合流程，再运行 HPV16:226 引物专项。批处理并发执行不同样本。同一个样本的两个阶段顺序运行，使用同一组原始 R1/R2 和同一份合并输入。
 
 ## 批量运行

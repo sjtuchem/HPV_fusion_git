@@ -1,5 +1,22 @@
 # RNAseq/0.Prepare — RNA-seq 原始路径扫描与批量 PEAR 预处理
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| RNAseq/0.Prepare · 目录扫描 | 无 | 单进程 |
+| RNAseq/0.Prepare · 批量 PEAR | `PARALLEL_JOBS=2` `THREADS=16` | 2 × 16 = 32 线程 |
+
+按批处理入口计算，`PARALLEL_JOBS` 控制同时处理的样本数，`THREADS` 或 `THREADS_PER_SAMPLE` 控制每个样本的工具线程数。两者相乘可估算满载线程数。实际占用还取决于待处理样本数、辅助线程和磁盘读写。顺序执行时按最忙的阶段估算 CPU 需求。
+
+直接调用单样本脚本且未设置 `THREADS` 时回退到 20。批处理会显式传入上表中的 16。
+
+在项目根目录运行下例可临时调整本次任务。
+
+~~~bash
+PARALLEL_JOBS=2 THREADS=8 bash RNAseq/0.Prepare/00_run_step1_batch.sh
+~~~
+
 负责在运行 `1.HPV-RNAseq` 前完成两件事（**不依赖 `.xlsx`，也不生成 `runs/`**）：
 1. 用 `01_scan_samples.sh` 自动扫描原始 FASTQ 目录并填入 [samples.tsv](samples.tsv)（同时产出 `.audit.tsv` 审阅表）；
 2. 用 `00_run_step1_batch.sh` 批量调用 [step1_hpvFusion_alignment.sh](step1_hpvFusion_alignment.sh) 做多样本 PEAR 预处理，默认强制保留全部原始 `.fastq.gz` 拆分文件，并在 `${OUT_LOC_ALL}/rnaseq.sample.list` 生成两列样本清单供下游使用。

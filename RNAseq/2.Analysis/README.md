@@ -1,5 +1,13 @@
 # RNAseq/2.Analysis — 纯 RNA-seq 融合汇总与网页报告
 
+## 默认 CPU 用量与线程设置
+
+| 阶段 | 默认参数 | 并发规模 |
+| --- | --- | --- |
+| RNAseq/2.Analysis · 汇总与报告 | 无 | 逐步串行 |
+
+当前入口未提供样本并发或每样本线程参数。设置 `PARALLEL_JOBS` 不会改变本阶段的执行方式。
+
 汇总 `RNAseq/1.HPV-RNAseq` 所有样本的 50 bp 方向合并断点（按原始片段去重），生成纯 RNA-seq TSV 与交互式 `index.html`（完全独立，不依赖 `Target/`）。
 
 ## 运行方式
